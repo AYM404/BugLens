@@ -17,7 +17,7 @@ export const types = [
     action:
       'Test the minimum, maximum and one value beyond each boundary before submitting your next 5 solutions.',
     patterns: ['Off-by-one errors', 'Missing edge cases'],
-    rx: /off.by.one|boundary|out.of.(bounds|range)|edge case|empty input|zero.index|indexerror|n\s*=+\s*1\b/i,
+    rx: /\b(?:off[ -]by[ -]one|boundary|out.of.(bounds|range)|edge cases?|empty input|zero.index|indexerror|n\s*=+\s*1\b)\b/i,
   },
   {
     name: 'Implementation',
@@ -26,7 +26,7 @@ export const types = [
     action:
       'Dry-run 5 solutions with two consecutive test cases and check that all state resets between them.',
     patterns: ['State not reset', 'Incorrect indexing'],
-    rx: /reset|stale|typo|indexing|syntax|uninitiali|implementation|forgot|initialization/i,
+    rx: /\b(?:reset|stale|typo|indexing|syntax|uninitiali[sz]ed|implementation|forgot|initialization)\b/i,
   },
   {
     name: 'Wrong assumptions',
@@ -35,7 +35,7 @@ export const types = [
     action:
       'For your next 5 problems, write down one assumption and try to break it with a small counterexample.',
     patterns: ['Invalid greedy choice', 'Assuming sorted input'],
-    rx: /assum|counterexample|greedy|invariant|sorted input|incorrect logic/i,
+    rx: /\b(?:assum(?:e[ds]?|ing|ptions?)|counterexample|greedy|invariant|sorted input|incorrect logic)\b/i,
   },
   {
     name: 'Integer overflow',
@@ -44,7 +44,7 @@ export const types = [
     action:
       'Calculate the largest possible intermediate product in 5 math problems. Widen operands before multiplication.',
     patterns: ['32-bit overflow', 'Overflow in multiplication'],
-    rx: /overflow|32.bit|int64|long long|widen|precision loss/i,
+    rx: /\b(?:overflows?|32[ -]bit|int64|long long|widen|precision loss)\b/i,
   },
   {
     name: 'Complexity',
@@ -53,7 +53,7 @@ export const types = [
     action:
       'Estimate worst-case operations and memory for 5 problems before coding. Compare each estimate with the limits.',
     patterns: ['Quadratic loops', 'Excess memory use'],
-    rx: /complexity|quadratic|nested loop|memory limit|time limit|slow|timeout/i,
+    rx: /\b(?:complexity|quadratic|nested loops?|memory limit|time limit|slow|timeout)\b/i,
   },
   {
     name: 'Unclassified',
@@ -86,11 +86,34 @@ const aliases = {
   PRESENTATION_ERROR: 'PE',
 }
 // Compare short before/after snippets as text only. No user code is executed.
-export function diffSignal(source, fixed) {
+export function diffSignal(source, fixed, language = '') {
   if (!source || !fixed || source === fixed) return null
-  const compact = (x) => x.replace(/\/\/[^\n]*/g, '').replace(/\s+/g, ' ')
+  const py =
+    /python|pypy|^py$/i.test(language) ||
+    (!language &&
+      (/^\s*(def |print\(|from \w+ import )/m.test(source) ||
+        (/\w\s*\/\/\s*\d/.test(source) && !source.includes(';'))))
+  // Match complete literals before comments so embedded delimiters cannot consume code.
+  const tokens = py
+    ? /"""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\[\s\S]|[^"\\\n])*"|'(?:\\[\s\S]|[^'\\\n])*'|#[^\n]*/g
+    : /R"(\w*)\([\s\S]*?\)\1"|"""[\s\S]*?"""|"(?:\\[\s\S]|[^"\\\n])*"|'(?:\\[\s\S]|[^'\\\n])*'|\/\/[^\n]*|\/\*[\s\S]*?\*\//g
+  const compact = (x) =>
+    x
+      .replace(tokens, (t) => (/^[#/]/.test(t) ? ' ' : '""'))
+      .replace(/\s+/g, ' ')
+      .trim()
   const before = compact(source),
     after = compact(fixed)
+  if (before === after) return null
+  if (
+    py &&
+    before.replace(/\/\/\s*\d+\b/g, '//?') ===
+      after.replace(/\/\/\s*\d+\b/g, '//?')
+  )
+    return [
+      2,
+      'The floor divisor changed. Check the intended grouping and rounding.',
+    ]
   const count = (s, re) => (s.match(re) || []).length
   const wide = /\b(long long|int64_t|long|BigInt|BigInteger|1LL)\b/g
   if (count(after, wide) > count(before, wide))
@@ -151,19 +174,157 @@ export function diffSignal(source, fixed) {
     ]
   return null
 }
+export function tagsOf(row) {
+  const values = Array.isArray(row.tags)
+    ? row.tags
+    : String(row.tags ?? '').split(/[;,|]/)
+  const tags = [
+    ...new Set(
+      values
+        .filter((t) => typeof t === 'string')
+        .map((t) => t.trim())
+        .filter(Boolean),
+    ),
+  ]
+  return tags.length ? tags : [row.primaryTopic || row.topic || 'Untagged']
+}
+export function evidence(s) {
+  const n =
+    s.failedTest ?? (s.passedTestCount != null ? s.passedTestCount + 1 : null)
+  return (
+    s.verdict +
+    (n && ['WA', 'RE', 'TLE', 'MLE'].includes(s.verdict)
+      ? ' on test #' + n + (s.totalTests ? ' of ' + s.totalTests : '')
+      : '')
+  )
+}
+function infer(s) {
+  const n =
+    s.failedTest ?? (s.passedTestCount != null ? s.passedTestCount + 1 : null)
+  const v = s.verdict
+  const tags = tagsOf(s)
+  const quote = [
+    evidence(s),
+    s.timeConsumedMillis != null && s.timeConsumedMillis + ' ms',
+    s.memoryConsumedBytes != null &&
+      Math.round(s.memoryConsumedBytes / 1024) + ' KiB',
+    s.difficulty && 'rating ' + s.difficulty,
+    tags.join(', '),
+  ]
+    .filter(Boolean)
+    .join(' · ')
+  const result = (type, pattern, hint, confidence = 'low') => ({
+    type,
+    pattern,
+    reason: quote + '. ' + hint,
+    confidence,
+  })
+  const late = n > 2 && (s.totalTests ? n / s.totalTests >= 0.75 : n >= 10)
+  if (
+    v === 'MLE' ||
+    (['RE', 'TLE', 'WA'].includes(v) &&
+      s.memoryLimitBytes > 0 &&
+      s.memoryConsumedBytes >= s.memoryLimitBytes * 0.95)
+  )
+    return result(
+      4,
+      'Excess memory use',
+      'Check peak allocation against the memory limit.',
+      v === 'MLE' ? 'high' : 'low',
+    )
+  if (v === 'TLE')
+    return result(
+      4,
+      late
+        ? 'Possible constant-factor cost'
+        : n
+          ? 'Possible algorithm cost'
+          : 'Time complexity',
+      late
+        ? 'Review constant factors and worst-case growth.'
+        : 'Check the algorithm on larger inputs.',
+      'medium',
+    )
+  if (n && n <= 2 && ['WA', 'RE'].includes(v))
+    return result(
+      1,
+      'Early test failure',
+      'Check input parsing, sample cases and the statement.',
+    )
+  if (v === 'RE')
+    return result(
+      0,
+      'Possible invalid access',
+      'Check indices and uninitialized state.',
+    )
+  if (n && v === 'WA') {
+    if (!late)
+      return result(
+        0,
+        'Missing edge cases',
+        'Check boundary inputs and missing cases.',
+      )
+    if (
+      tags.some((t) =>
+        /^(math|number theory|dp|dynamic programming)$/i.test(t),
+      ) &&
+      !/python|pypy/i.test(s.language || s.programmingLanguage)
+    )
+      return result(
+        3,
+        'Possible overflow',
+        'Check intermediate products and the numeric type.',
+      )
+    return result(
+      2,
+      'Possible wrong assumption',
+      'Look for a counterexample to the algorithm.',
+    )
+  }
+  return null
+}
+function noteType(notes = '') {
+  if (
+    /\?|\b(?:maybe|perhaps|possibly|unsure|uncertain|either|or|might|could|probably)\b/i.test(
+      notes,
+    )
+  )
+    return -1
+  const matches = new Set()
+  for (const part of notes.split(/[.,;!\n]|\b(?:but|instead|however)\b/i)) {
+    if (
+      /\b(?:no|not|never|without|neither|nor|ruled out|unlikely|false alarm)\b|n['’]t\b/i.test(
+        part,
+      )
+    )
+      continue
+    types.slice(0, 5).forEach((type, i) => {
+      if (type.rx.test(part)) matches.add(i)
+    })
+  }
+  return matches.size === 1 ? [...matches][0] : -1
+}
 export function classify(s) {
-  if (s.verdict === 'AC') return { type: -1 }
-  let type = types.findIndex((t) => s.notes && t.rx.test(s.notes))
+  if (s.verdict === 'AC')
+    return { type: -1, confidence: 'high', reason: 'Accepted verdict' }
+  let type = noteType(s.notes || '')
   let reason = 'Matched the submission note'
   if (type < 0 && s.source && s.fixed) {
-    const match = diffSignal(s.source, s.fixed)
+    const match = diffSignal(
+      s.source,
+      s.fixed,
+      s.language || s.programmingLanguage,
+    )
     if (match) {
       type = match[0]
       reason = 'Possible cause from code comparison. ' + match[1]
     }
   }
   if (type < 0) {
-    reason = 'Inferred from the verdict'
+    const signal = infer(s)
+    if (signal && !(Number.isInteger(s.override) && types[s.override]))
+      return signal
+    reason = 'Inferred from the verdict · ' + s.verdict
     type = { TLE: 4, MLE: 4, CE: 1, PE: 1 }[s.verdict] ?? 5
     if (type === 5)
       reason =
@@ -185,7 +346,12 @@ export function classify(s) {
         : patterns[1]
   if (!pattern && type === 4)
     pattern = s.verdict === 'MLE' ? patterns[1] : 'Time complexity'
-  return { type, pattern: pattern || types[type].name, reason }
+  return {
+    type,
+    pattern: pattern || types[type].name,
+    reason,
+    confidence: manual ? 'high' : type === 5 ? 'low' : 'medium',
+  }
 }
 const details = [
   [
@@ -428,9 +594,42 @@ export const fields = [
   'override',
   'source',
   'fixed',
+  'problem_id',
+  'contest_id',
+  'submission_id',
+  'language',
+  'tags',
+  'failed_test',
+  'total_tests',
+  'time_ms',
+  'memory_kb',
+  'memory_limit_kb',
+  'passed_tests',
+  'rating_before',
+  'rating_after',
+  'rank',
 ]
 export function csv(rows) {
-  return Papa.unparse(rows, { columns: fields, escapeFormulae: true })
+  return Papa.unparse(
+    rows.map((x) => ({
+      ...x,
+      rating_before: x.oldRating,
+      rating_after: x.newRating,
+      problem_id: x.problemId,
+      contest_id: x.contestId,
+      submission_id: x.submissionId,
+      tags: tagsOf(x).join('|'),
+      failed_test: x.failedTest,
+      total_tests: x.totalTests,
+      passed_tests: x.passedTestCount,
+      time_ms: x.timeConsumedMillis,
+      memory_kb:
+        x.memoryConsumedBytes == null ? '' : x.memoryConsumedBytes / 1024,
+      memory_limit_kb:
+        x.memoryLimitBytes == null ? '' : x.memoryLimitBytes / 1024,
+    })),
+    { columns: fields, escapeFormulae: true },
+  )
 }
 function decodeHistory(str) {
   let json
@@ -442,6 +641,7 @@ function decodeHistory(str) {
       'Invalid JSON' +
         (at ? ' at ' + at : '') +
         '. Check the quotes, commas and brackets.',
+      { cause: err },
     )
   }
   if (Array.isArray(json)) return { rows: json }
@@ -483,6 +683,27 @@ function decodeHistory(str) {
   }
 }
 
+function importDate(value, index) {
+  if (typeof value === 'number' || /^\d{10,13}$/.test(value))
+    return Number(value) * (Number(value) < 1e11 ? 1000 : 1)
+  const iso =
+    typeof value === 'string' &&
+    /^\d{4}-\d\d-\d\d(?:T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:Z|[+-]\d\d:?\d\d)?)?$/i.test(
+      value,
+    )
+  if (
+    !iso ||
+    !Number.isFinite(Date.parse(value)) ||
+    new Date(value.slice(0, 10)).toISOString().slice(0, 10) !==
+      value.slice(0, 10)
+  )
+    throw Error(
+      'Record ' +
+        (index + 1) +
+        ' needs an ISO 8601 date (YYYY-MM-DD or an ISO timestamp) or a Unix timestamp in seconds or milliseconds.',
+    )
+  return value
+}
 function normalizeSubmission(row, rounds, index) {
   if (!row || typeof row !== 'object' || Array.isArray(row))
     throw Error('Record ' + (index + 1) + ' must be a submission object.')
@@ -517,13 +738,13 @@ function normalizeSubmission(row, rounds, index) {
     row.timestamp ??
     row.submission_time ??
     row.creationTimeSeconds
-  if (typeof date === 'number' || /^\d{10,13}$/.test(date))
-    date = Number(date) * (Number(date) < 1e11 ? 1000 : 1)
+  if (date != null) date = importDate(date, index)
   const start =
     c?.start_time ??
     c?.startTime ??
     (c?.startTimeSeconds != null ? Number(c.startTimeSeconds) * 1000 : null)
-  const base = start == null ? NaN : new Date(start).getTime()
+  const base =
+    start == null ? NaN : new Date(importDate(start, index)).getTime()
   if (date == null && Number.isFinite(base) && minute != null && minute !== '')
     date = base + Number(minute) * 60000
   if (date == null)
@@ -545,7 +766,7 @@ function normalizeSubmission(row, rounds, index) {
       : [pid, title]
           .filter((v) => v !== null && v !== undefined && v !== '')
           .join(' · ')
-  const tags = row.tags ?? obj?.tags
+  const tags = tagsOf({ ...row, tags: row.tags ?? obj?.tags })
   const difficulty = row.difficulty ?? row.rating ?? obj?.rating
   return {
     ...row,
@@ -554,10 +775,17 @@ function normalizeSubmission(row, rounds, index) {
     contest,
     minute,
     duration,
-    tags: Array.isArray(tags)
-      ? tags.filter((t) => typeof t === 'string' && t.trim())
-      : [],
-    topic: row.topic ?? (Array.isArray(tags) ? tags[0] : tags),
+    rating_before:
+      row.rating_before ?? row.oldRating ?? c?.rating_before ?? c?.oldRating,
+    rating_after:
+      row.rating_after ?? row.newRating ?? c?.rating_after ?? c?.newRating,
+    rank: row.rank ?? c?.rank,
+    tags,
+    topic: row.topic || tags[0],
+    failed_test: row.failed_test ?? row.failedTest,
+    total_tests: row.total_tests ?? row.totalTests,
+    passed_tests: row.passed_tests ?? row.passedTestCount,
+    time_ms: row.time_ms ?? row.timeConsumedMillis,
     difficulty:
       typeof difficulty === 'string' &&
       /^(easy|medium|hard|unrated)$/i.test(difficulty)
@@ -627,7 +855,42 @@ export function parseHistory(str, json) {
       )
     if (duration != null)
       check(duration > 0 && minute <= duration, 'duration and minute')
+    const passed = num('passed_tests'),
+      total = num('total_tests')
+    const verdict = aliases[v] || v
+    const failed =
+      num('failed_test') ??
+      (passed != null && ['WA', 'RE', 'MLE', 'TLE'].includes(verdict)
+        ? passed + 1
+        : null)
+    for (const k of [passed, failed, total])
+      if (k != null) check(Number.isSafeInteger(k), 'test number')
+    check(
+      failed !== 0 &&
+        total !== 0 &&
+        (!total || !failed || failed <= total) &&
+        (passed == null || !failed || passed + 1 === failed),
+      'test counts',
+    )
     return {
+      oldRating: num('rating_before'),
+      newRating: num('rating_after'),
+      rank: num('rank'),
+      failedTest: failed,
+      passedTestCount: passed ?? (failed ? failed - 1 : null),
+      totalTests: total,
+      timeConsumedMillis: num('time_ms'),
+      memoryConsumedBytes:
+        num('memory_kb') == null
+          ? num('memoryConsumedBytes')
+          : num('memory_kb') * 1024,
+      memoryLimitBytes:
+        num('memory_limit_kb') == null
+          ? num('memoryLimitBytes')
+          : num('memory_limit_kb') * 1024,
+      programmingLanguage: String(row.language ?? ''),
+      primaryTopic: row.topic,
+      creationTimeSeconds: Date.parse(new Date(row.date).toISOString()) / 1000,
       id: 'file-' + i,
       date: new Date(row.date).toISOString(),
       problem: row.problem.trim(),
@@ -654,7 +917,8 @@ export function parseHistory(str, json) {
 export function parseFile(str, json) {
   return parseHistory(str, json).data
 }
-export function fromCF({ status, contests }) {
+export function fromCF({ status, contests, ratings = [] }) {
+  const changes = new Map(ratings.map((r) => [r.contestId, r]))
   const rounds = new Map(contests.map((c) => [c.id, c]))
   const rows = []
   for (const s of status) {
@@ -673,10 +937,29 @@ export function fromCF({ status, contests }) {
       continue
     rows.push({
       id: 'cf-' + s.id,
+      oldRating: c ? (changes.get(c.id)?.oldRating ?? null) : null,
+      newRating: c ? (changes.get(c.id)?.newRating ?? null) : null,
+      rank: c ? (changes.get(c.id)?.rank ?? null) : null,
       date: new Date(s.creationTimeSeconds * 1000).toISOString(),
       problem: s.contestId + s.problem.index + ' · ' + s.problem.name,
       contest: c ? c.name + ' #' + c.id : '',
-      topic: s.problem.tags[0] || 'Untagged',
+      tags: tagsOf(s.problem),
+      topic: tagsOf(s.problem)[0],
+      primaryTopic: tagsOf(s.problem)[0],
+      submissionId: String(s.id),
+      contestId: String(s.contestId),
+      problemId: String(s.problem.contestId ?? s.contestId) + s.problem.index,
+      passedTestCount: s.passedTestCount,
+      failedTest:
+        ['WA', 'RE', 'TLE', 'MLE'].includes(aliases[s.verdict]) &&
+        Number.isInteger(s.passedTestCount)
+          ? s.passedTestCount + 1
+          : null,
+      timeConsumedMillis: s.timeConsumedMillis,
+      memoryConsumedBytes: s.memoryConsumedBytes,
+      programmingLanguage: s.programmingLanguage,
+      language: s.programmingLanguage,
+      creationTimeSeconds: s.creationTimeSeconds,
       difficulty: s.problem.rating || null,
       verdict: aliases[s.verdict] || 'OTHER',
       minute: c ? +(s.relativeTimeSeconds / 60).toFixed(1) : null,

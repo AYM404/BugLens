@@ -1,0 +1,31 @@
+import { test, expect } from '@playwright/test'
+test('import, evidence, goals, print and persistence', async ({ page }) => {
+  const errors = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  const click = (name) =>
+    page.getByRole('button', { name, exact: true }).click()
+  await page.goto('/')
+  await click('Import data')
+  await click('CSV / JSON')
+  await page.locator('dialog input[type=file]').setInputFiles('example.csv')
+  await click('Preview import')
+  await click('Import and analyze')
+  await expect(page.locator('.subtitle')).toContainText('80 submissions')
+  await click('Mistakes')
+  await page.locator('.causes button').first().click()
+  await page.locator('dialog .subrow.item').first().click()
+  await expect(page.locator('.edit-form')).toBeVisible()
+  await click('Close')
+  await click('Reports')
+  await page.locator('.goal input').first().check()
+  await page.evaluate(() => {
+    window.print = () => (window.printRequested = true)
+  })
+  await click('Print / PDF')
+  expect(await page.evaluate(() => window.printRequested)).toBe(true)
+  expect((await page.pdf()).length).toBeGreaterThan(1000)
+  await page.reload()
+  await click('Reports')
+  await expect(page.locator('.goal input').first()).toBeChecked()
+  expect(errors).toEqual([])
+})

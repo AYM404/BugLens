@@ -204,6 +204,144 @@ export function analyze(doc, lang = 'cpp') {
     syntaxLines.add(i)
     syntaxLines.add(i - 1)
   }
+  // Restrict bounds checks to a direct, unconditional first statement.
+  if (py) {
+    const loops =
+      /^([ \t]*)for\s+(\w+)\s+in\s+range\(\s*(?:0\s*,\s*)?len\(\s*(\w+)\s*\)\s*(\+\s*1)?\s*\)\s*:[ \t]*(?:\n\1[ \t]+)?([^\n;]+)/gm
+    for (const m of mask.matchAll(loops)) {
+      const [, , index, seq, extra, body] = m
+      if (/\b(?:if|and|or|for|while|lambda)\b/.test(body)) continue
+      const access = new RegExp(
+        '\\b' +
+          seq +
+          '\\s*\\[\\s*' +
+          index +
+          '\\s*' +
+          (extra ? '' : '\\+\\s*1') +
+          '\\s*\\]',
+      )
+      if (access.test(body))
+        add(
+          m.index,
+          m.index + m[0].indexOf(':'),
+          'Index out of range',
+          'Line {line} reaches the sequence length. Stop one step earlier or check the index.',
+          undefined,
+          'warning',
+        )
+    }
+  } else if (lang === 'cpp' || lang === 'c') {
+    // A single pass over masked statements. Forget inferred sizes on mutation.
+    const scopes = [new Map()]
+    const lookup = (name) =>
+      scopes.findLast((scope) => scope.has(name))?.get(name)
+    const tokens =
+      /[{}]|\bfor\s*\(\s*(?:int|size_t|auto)?\s*(\w+)\s*=\s*0\s*;\s*\1\s*<=\s*(\w+(?:\.size\(\))?)\s*;\s*(?:\+\+\1|\1\+\+)\s*\)|\b(?:std::)?vector\s*<\s*\w+\s*>\s*[&]?\s*(\w+)\s*(?:\(\s*(\w+)\s*\))?|\b(long\s+long|int|double|float|short|char|long|auto)\s+(\w+)(?:\s*\[\s*(\w+)\s*\])?|\b(\w+)\s*(\+=|-=|=(?!=)|\+\+|--|\.resize|\.push_back|\.pop_back|\.clear|\.assign)|\b(\w+)\b/g
+    for (const m of mask.matchAll(tokens)) {
+      if (issues.length >= 100) break
+      const [
+        token,
+        index,
+        bound,
+        vector,
+        size,
+        type,
+        name,
+        length,
+        target,
+        op,
+        word,
+      ] = m
+      const pos = m.index,
+        end = pos + token.length
+      const scope = scopes.at(-1)
+      if (token === '{') {
+        scopes.push(new Map())
+        continue
+      }
+      if (token === '}') {
+        if (scopes.length > 1) scopes.pop()
+        else scope.clear()
+        continue
+      }
+      if (index) {
+        const first =
+          mask.slice(end, end + 240).match(/^\s*\{?\s*([^;{}]+)/)?.[1] || ''
+        if (
+          /\b(?:if|while|for|break|return|continue)\b|[?]|&&|\|\|/.test(first)
+        )
+          continue
+        const array = first.match(
+          new RegExp('\\b(\\w+)\\s*\\[\\s*' + index + '\\s*\\]'),
+        )?.[1]
+        const item = lookup(array)
+        if (
+          item &&
+          ((item.vector && bound === array + '.size()') ||
+            (item.size === bound &&
+              !/^\d+$/.test(bound) &&
+              !lookup(bound)?.changed))
+        ) {
+          const p = pos + token.indexOf('<=')
+          add(
+            p,
+            p + 2,
+            'Off-by-one error',
+            'Line {line} includes the length of ' +
+              array +
+              ' as an index. Use < to stop before the end.',
+            '<',
+            'warning',
+          )
+        }
+      } else if (vector) scope.set(vector, { vector: true, size })
+      else if (name) {
+        const prefix = mask.slice(Math.max(0, pos - 50), pos)
+        const bare =
+          scopes.length > 1 &&
+          /(?:^|[;{}])\s*$/.test(prefix) &&
+          /^\s*;/.test(mask.slice(end, end + 30))
+        scope.set(name, { type: type.replace(/\s+/g, ' '), size: length, bare })
+      } else {
+        const info = lookup(target || word)
+        if (!info) continue
+        if (op === '+=' || op === '-=') {
+          if (info.bare)
+            add(
+              pos,
+              end,
+              'Uninitialized accumulator',
+              'Line {line} reads ' +
+                target +
+                ' before its first assignment. Initialize it before accumulating.',
+              undefined,
+              'warning',
+            )
+          const product = mask
+            .slice(end, end + 180)
+            .match(/^\s*(\w+)\s*\*\s*(\w+)\s*;/)
+          if (
+            info.type === 'long long' &&
+            product &&
+            product.slice(1).every((x) => lookup(x)?.type === 'int')
+          )
+            add(
+              end,
+              end,
+              'Possible integer overflow',
+              'On line {line}, the int product is evaluated before addition. Widen an operand first.',
+              ' 1LL *',
+              'warning',
+            )
+        }
+        info.bare = false
+        if (op) {
+          info.size = null
+          info.changed = true
+        }
+      }
+    }
+  }
   const arrays = new Map()
   for (let i = 0; i < lines.length; i++) {
     const code = lines[i].trimEnd(),
@@ -237,7 +375,7 @@ export function analyze(doc, lang = 'cpp') {
           code,
         ) &&
         !code.includes(':') &&
-        !/[\\(\[,]+$/.test(code) &&
+        !/[\\([,]+$/.test(code) &&
         syntaxLines.has(i)
       ) {
         add(
@@ -404,9 +542,8 @@ export function analyze(doc, lang = 'cpp') {
       )
     }
   }
-  for (const { from, to, context } of unexpected) {
-    const i = lineAt(from),
-      left = mask.slice(Math.max(0, from - 140), from),
+  for (const { from, context } of unexpected) {
+    const left = mask.slice(Math.max(0, from - 140), from),
       right = mask.slice(from, from + 50)
     if (
       /ArgList|ArgumentList|ArrayExpression|InitializerList|ArrayInitializer|ParameterList|ParamList|FormalParameters|TupleExpression|ListExpression/.test(

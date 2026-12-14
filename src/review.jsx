@@ -1,3 +1,4 @@
+import { Finder } from './finder'
 import React, { useEffect, useRef, useState, useMemo } from 'react'
 import { EditorState } from '@codemirror/state'
 import {
@@ -35,7 +36,7 @@ import {
   TriangleAlert,
   CircleX,
   X,
-  WandSparkles,
+  Wrench,
   FileText,
   MessageSquareText,
   ScanLine,
@@ -120,7 +121,7 @@ const syntax = { cpp, c: cpp, py: python, java }
 const editorTheme = EditorView.theme({
   '&': {
     height: '100%',
-    background: '#0d1423',
+    background: 'var(--bg)',
     fontSize: '14px',
     color: '#e2e8f0',
   },
@@ -133,14 +134,14 @@ const editorTheme = EditorView.theme({
   '.cm-content': { padding: '16px 0', caretColor: '#fff' },
   '.cm-line': { padding: '0 14px 0 10px' },
   '.cm-gutters': {
-    background: '#0d1423',
-    borderRight: '1px solid #1d2638',
-    color: '#667694',
+    background: 'var(--bg)',
+    borderRight: '1px solid var(--line)',
+    color: '#9298a9',
   },
-  '.cm-activeLine,.cm-activeLineGutter': { backgroundColor: '#18223a' },
+  '.cm-activeLine,.cm-activeLineGutter': { backgroundColor: '#1c2334' },
   '.cm-tooltip': {
-    backgroundColor: '#182236',
-    borderColor: '#334155',
+    backgroundColor: 'var(--raised)',
+    borderColor: 'var(--edge)',
     color: '#f1f5f9',
     maxWidth: '330px',
   },
@@ -163,8 +164,8 @@ function Editor({ doc, view, issues, onChange }) {
     const state = EditorState.create({
       doc: doc.text,
       extensions: [
-        oneDark,
         editorTheme,
+        oneDark,
         lineNumbers(),
         lintGutter(),
         history(),
@@ -373,7 +374,12 @@ export default function Review({
                 ref={d === doc ? tab : null}
                 className={d === doc ? 'active' : ''}
               >
-                <button className="flex" onClick={() => select(d.id)}>
+                <button
+                  className="flex"
+                  title={d.name}
+                  aria-pressed={d === doc}
+                  onClick={() => select(d.id)}
+                >
                   <FileCode2 size={16} />
                   {d.name}
                   {d.text !== d.original ? ' •' : ''}
@@ -413,11 +419,13 @@ export default function Review({
               </button>
               <button
                 className="btn small"
+                aria-label="Download code"
+                title="Download code"
                 disabled={!doc.text}
                 onClick={() => download(doc.text, doc.name)}
               >
                 <Download />
-                Download code
+                <span>Download code</span>
               </button>
             </div>
           </div>
@@ -430,7 +438,7 @@ export default function Review({
           <div className="spread codefoot">
             <span className="flex">
               <span className="livedot" />
-              Live checks
+              Local checks
             </span>
             <button
               className="link"
@@ -448,7 +456,7 @@ export default function Review({
           <div className="spread">
             <h2>
               <ScanLine size={19} />
-              Analysis
+              Diagnostics
             </h2>
             <button
               className="icon"
@@ -474,19 +482,21 @@ export default function Review({
           </div>
           <div className="tabs">
             <button
+              aria-pressed={plain}
               className={plain ? 'active' : ''}
               onClick={() => setPlain(true)}
             >
               <MessageSquareText size={16} /> Plain English
             </button>
             <button
+              aria-pressed={!plain}
               className={!plain ? 'active' : ''}
               onClick={() => setPlain(false)}
             >
               <CodeXml size={16} /> Error list
             </button>
           </div>
-          <div className="issues">
+          <div className="issues" key={doc.id + plain}>
             {context && (
               <article>
                 <h3>Submission history</h3>
@@ -511,21 +521,20 @@ export default function Review({
             {!doc.text.trim() ? (
               <div className="empty">
                 <CodeXml />
-                <h3>Start writing code</h3>Paste a solution, upload a source
-                file or load an example. Feedback appears here as you type.
+                <h3>Ready for a solution</h3>Paste code in the editor or drop a
+                file here. Findings update as you type.
               </div>
             ) : !issues.length ? (
               context ? null : (
                 <div className="empty">
                   <CheckCircle2 color="var(--success)" />
-                  <h3>No issues detected</h3>These checks passed. Test your
-                  solution with sample and boundary inputs to confirm the
-                  result.
+                  <h3>No findings</h3>Static checks can miss logic errors. Test
+                  your solution with sample and boundary inputs.
                 </div>
               )
             ) : (
               issues.map((x, i) => (
-                <article key={i}>
+                <article key={i} className={x.severity}>
                   <button className="diagnostic" onClick={() => jump(x)}>
                     <span className="flex">
                       {x.severity === 'error' ? (
@@ -533,7 +542,10 @@ export default function Review({
                       ) : (
                         <TriangleAlert size={16} color="var(--warning)" />
                       )}
-                      <strong>{x.title}</strong>
+                      <strong>
+                        <span className="sr-only">{x.severity}: </span>
+                        {x.title}
+                      </strong>
                       <small>
                         Ln {x.line}, Col {x.column}
                       </small>
@@ -542,7 +554,7 @@ export default function Review({
                   </button>
                   {x.insert !== undefined && (
                     <button className="link" onClick={() => fix([x])}>
-                      <WandSparkles />{' '}
+                      <Wrench />{' '}
                       {x.severity === 'warning'
                         ? 'Apply suggestion'
                         : 'Apply fix'}
@@ -557,14 +569,16 @@ export default function Review({
             disabled={!fixes.length}
             onClick={() => fix(fixes)}
           >
-            <WandSparkles />
+            <Wrench />
             Fix syntax {fixes.length ? '(' + fixes.length + ')' : ''}
           </button>
         </section>
       </div>
+      {doc.lang === 'py' && <Finder key={doc.id} doc={doc} log={log} />}
       <p className="privacy">
-        Supports .c, .cpp, .java and .py. Checks run in your browser without
-        compiling or executing code. Download edits before refreshing.
+        Supports .c, .cpp, .java and .py. Static checks never execute your code.
+        Python runs only when you start a comparison. Download edits before
+        refreshing.
       </p>
     </div>
   )

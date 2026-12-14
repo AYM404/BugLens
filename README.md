@@ -1,42 +1,67 @@
-# Cross-Contest Performance and Mistake Forensics System
-
 # CodeTrace
 
-CodeTrace analyzes competitive programming submissions across completed contests and practice. Each new browser starts with an empty dashboard and blank code editor.
+[Open CodeTrace](https://aym404.github.io/CodeTrace/) · [Download the offline app](https://github.com/AYM404/CodeTrace/raw/main/CodeTrace.html) · [Download source](https://github.com/AYM404/CodeTrace/archive/refs/heads/main.zip)
 
-## Run the app
+[![Checks and Pages](https://github.com/AYM404/CodeTrace/actions/workflows/check.yml/badge.svg)](https://github.com/AYM404/CodeTrace/actions/workflows/check.yml) [![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-Extract the archive. Open CodeTrace.html in a recent version of Chrome, Edge, Firefox or Safari. This standalone file works offline for practice logging, file imports, reviews and reports. Use the local server for Codeforces because browsers may restrict requests from files.
+Explore your competitive programming history across contests and practice.<br>
+Trace recurring failures to individual attempts and see why each cause was suggested.<br>
+Build a weekly plan, review code and track upsolves in your browser.
 
-For the full app, install Node.js 24.5 or later and run these commands in the extracted directory.
+![CodeTrace dashboard showing explicitly generated sample data](docs/overview.png)
+
+## Quick start
+
+Open **CodeTrace.html** directly for the offline app. Choose **Load sample data** for a disposable, synthetic walkthrough. Clear the preview to return to your own profile. To use your real history, choose **Import data** and select CSV, JSON or Codeforces. See [import fields and assumptions](ASSUMPTIONS.md).
+
+On GitHub Pages, the browser can fetch public Codeforces data directly. Imports read batches of 500 up to 25,000 records. You can cancel before saving. After importing, choose **Add notes or compare code** on Overview or select a failed submission in Mistakes. Save a short note, paste the failed and accepted versions, or select a category yourself.
+
+To run locally, use Node.js 24.5 or later and run these commands from the project folder.
 
 ```sh
 npm ci
 npm run dev
 ```
 
-Open http://localhost:3000. Run `npm test` to check the analytics. For an optimized build, stop the development server, then run `npm run build` followed by `npm run preview`. The built page is self-contained in dist/index.html. The Vite configuration serves the Codeforces integration at /api/history in both server modes.
+Open [localhost on port 3000](http://localhost:3000). **Try a public handle** opens a temporary preview of the public handle tourist. The normal Codeforces import adds attempts to the current profile after confirmation.
 
-## Build your history
+## Explore the workspace
 
-Use **Log practice** to record a result from your own judge. From Code review, the same action saves a copy of the current code alongside your verdict. Just opening the editor or a file does not count as an attempt.
+- **Overview** shows trends and evidence for each insight. Use the arrow keys on the trend plot.
+- **Mistakes** groups suggested explanations and links to failed tests, evidence and manual review. Every tag counts once per attempt, so topic totals can overlap. High impact starts at 15 problems or 7 contests. Medium starts at 3 problems.
+- **Contests** combines rating history, round details, solve order and practice follow-up. Select a marker to open the evidence.
+- **Practice** lets you record verdicts and find unresolved attempts.
+- **Reports** includes weekly objectives, a retry schedule, optional catalog matches, printing and a Mistake DNA PNG.
+- **Code review** checks C, C++, Java and Python locally. The optional Python comparison runs only on request. Download editor changes before leaving.
 
-Import contest history to add more submissions. Repeated imports skip matching attempts. Click Settings → New or switch profile on shared devices. Each profile starts empty and keeps separate submissions, review notes and objectives. Settings → Clear my progress resets the active profile. Local profiles do not require passwords, so anyone with access to the same browser can switch profiles. Use separate browser accounts for privacy. There is no cross-device sync.
+## Privacy
 
-## Data and assumptions
+No account or tracking. Profiles, notes and goals live in IndexedDB for the current browser and origin. Legacy localStorage profiles are copied once and retained as a backup. Clear site data to remove both copies after exporting anything you need. Anyone sharing the browser profile can switch workspaces. File URLs and server URLs may have separate storage.
 
-- Codeforces imports up to 500 recent public submissions. The API needs internet access and may limit requests. Only finished standard contest rounds with known timing are treated as competition records. Practice and virtual attempts are grouped under practice. Pending, skipped and challenged results are excluded. The oldest loaded contest may be partial. The first Codeforces tag supplies the topic.
-- Alternatively use the sample CSV in this archive, a JSON array with the same fields, or a JSON object with user, contests and submissions. The importer matches contest_id to contest metadata and derives dates from start_time and minutes_from_start. It uses duration_minutes for time pressure and pairs source_code with the next accepted submission for the same contest, problem ID and language. The first tag supplies the topic. Download a JSON example from Import data. The upload limit is 8 MB and 25,000 rows. Each row is a submission. Use a unique problem name or include the platform problem ID in the name. Use one consistent contest name per round. Supply only finished rounds. Blank contest means practice.
-- Required fields are date (ISO 8601, UTC recommended), problem and verdict. Use AC, WA, RE, CE, TLE, MLE, PE or OTHER. Optional fields are contest, minute from start, duration in minutes, elapsed minutes spent solving, topic, numeric difficulty rating, notes, source, fixed and override. Leave override blank for automatic classification. Values 0–5 select boundary, implementation, assumptions, overflow, complexity and unclassified respectively.
-- Classification is rule-based. A manual choice takes priority over a recognized review note, a code change, then a verdict. Code snippets are compared as text. The app never runs submitted code. No source code is retrieved from Codeforces. Unknown causes stay unclassified. Confirm likely causes with a failing test case.
-- A solve is an accepted problem. Acceptance rate counts submissions. Difficulty bands count distinct problems within each contest and practice separately. The trend chart uses consecutive 7-day or 30-day intervals ending today, with a shorter first interval if necessary. Metric changes are relative to the preceding equal window. Average solve time excludes missing values in practice. For contests with missing elapsed time it estimates minutes since the previous accepted submission or the start of the contest. This is a proxy when problems overlap.
-- Recurrence requires two different problems. Impact is high for 15 or more affected problems or 7 or more contests, medium from 3 problems, otherwise low. Unresolved attempts are possible abandonments. The focus of the time analysis is the share of successful submissions within each quarter, not time spent reading.
-- All submission records, annotations and completed goals are stored in this browser's local storage. Importing adds new attempts to the active profile. CSV exports contain review notes and code snippets, so check them before sharing. The only data sent for a Codeforces lookup is the requested public handle. Downloading the project never includes personal records.
+Codeforces requests send a public handle for submissions and ratings. Catalog refresh downloads a public list without sending your history. Matching stays local. The optional Python runtime loads on demand from the same site. It is disabled in the standalone file. GitHub hosts the public app and can receive ordinary page requests. The public handle goes to Codeforces, directly on Pages or through Vite locally. No analytics or accounts are required. CSV exports can contain code and notes. The DNA image omits code, handles and notes.
 
-## Code review
+## Limits
 
-Use **Code review** on the left, or choose **Import data → Code files**. Open .c, .cpp, .java and .py files, drag them into the review page, or start a new file. Select a language, type or paste code and choose Plain English or Error list. Click a finding to jump to its line. The toolbar downloads your edited code. The document icon saves a review summary. Edits stay in the tab until you download them. Opening source files does not replace your history.
+Test position suggests a hypothesis. Confidence describes evidence strength and is not a measured probability. Codeforces supplies no source and usually no total test count. Partial history, untimed attempts, reused problem IDs and missing ratings limit comparisons. Timing comparisons cannot establish causation. Static checks can miss bugs. Only run trusted programs in the optional comparison tool. A worker timeout cannot prevent memory exhaustion.
 
-CodeMirror supplies the editor. Lezer parses Python, Java and C-family syntax (C shares the C++ grammar). Local checks offer corrections for common punctuation, bracket, indentation and comparison errors. Syntax edits are reversible. Potential logic issues need individual review. The parser can miss errors or suggest an incorrect change. It does not run a compiler, execute submissions, prove algorithm correctness or evaluate hidden tests. Files are limited to 120,000 characters each. The editor shows up to 100 findings at a time.
+## Verify and build
 
-From a historical submission, choose **Open in code review**. When a matching accepted submission exists, you can bring that solution into the editor without modifying the original contest record. Historical line explanations compare the submitted versions and should be checked when many lines changed.
+```sh
+npm run lint
+npm test
+npx playwright install chromium
+npm run test:e2e
+npm run build
+```
+
+On Windows with Edge, set `$env:CT_BROWSER = 'msedge'` before the browser tests to use Edge instead. Copy `dist/index.html` to `CodeTrace.html` after building. Use `npm run preview` to test the production build with the local proxy. The offline file has no mandatory network assets.
+
+## Project structure
+
+The React interface and analysis functions live in [src](src). [Unit tests](tests) cover import rules, analysis and storage. [Browser tests](e2e) exercise the main workflows. The [Pages workflow](.github/workflows/check.yml) runs lint, tests and a production build before deployment from main.
+
+## License
+
+CodeTrace is distributed under the [MIT license](LICENSE). Third-party notices are in [licenses](licenses).
+
+[Two-minute demo](DEMO_SCRIPT.md) · [Methods, fields and limits](ASSUMPTIONS.md)

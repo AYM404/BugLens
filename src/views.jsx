@@ -1,4 +1,8 @@
 import React, { useState } from 'react'
+import { DNA } from './dna'
+import { NextUp, training } from './training'
+import { strategy, practiceIndex } from './strategy.js'
+import { Strategy, RatingTimeline, RoundFacts } from './rounds'
 import { explainAttempt } from './diagnostics'
 import {
   Search,
@@ -11,16 +15,18 @@ import {
   Timer,
   HelpCircle,
   ChevronLeft,
-  ArrowUpRight,
   Printer,
   Target,
   ChartNoAxesCombined,
   Download,
   AlertTriangle,
 } from 'lucide-react'
-import { fmt, types, verdicts, classify } from './data'
+import { fmt, types, verdicts, evidence, tagsOf } from './data'
 import {
   group,
+  byTag,
+  Sample,
+  confidence,
   unique,
   percent,
   summary,
@@ -32,7 +38,7 @@ import {
   duration,
   stats,
 } from './analytics'
-import { InfoTip, Menu } from './charts'
+import { InfoTip, Menu, Breakdown } from './charts'
 
 export function save(content, name, mime = 'text/csv') {
   const url = URL.createObjectURL(new Blob([content], { type: mime }))
@@ -112,8 +118,7 @@ export function PatternTable({ ctx, all = false }) {
       </div>
       {!pats.length && (
         <Empty>
-          No recurring mistakes identified. Review unclassified failures to find
-          patterns.
+          No pattern repeats across multiple problems in this period.
         </Empty>
       )}
       {(all ? pats : pats.slice(0, 4)).map((p) => {
@@ -142,6 +147,7 @@ export function PatternTable({ ctx, all = false }) {
             </span>
             <span>
               {p.rows.length}
+              <Sample n={p.rows.length} />
               {all && (
                 <small>
                   {p.problems} problems · {p.contests} contests
@@ -184,13 +190,16 @@ export function Distribution({ ctx, kind, data = ctx.rows }) {
           >
             <span className="spread">
               <strong>{g.name}</strong>
-              <span>{g.rows.length ? g.value + '%' : '—'}</span>
+              <span>
+                {g.rows.length ? g.value + '%' : '—'}
+                <Sample n={time ? g.rows.length : g.attempted} />
+              </span>
             </span>
             <div className="track">
               <div
                 style={{
                   width: g.value + '%',
-                  background: time ? 'var(--accent)' : '#38bdf8',
+                  background: time ? 'var(--accent)' : 'var(--time)',
                 }}
               />
             </div>
@@ -232,7 +241,7 @@ export function Submissions({
     .filter(
       (x) =>
         (status === -2 || x.type === status || (status === -3 && !x.ok)) &&
-        [x.problem, x.topic, x.contest, x.notes, x.verdict]
+        [x.problem, ...tagsOf(x), x.contest, x.notes, x.verdict]
           .join(' ')
           .toLowerCase()
           .includes(q.toLowerCase()),
@@ -249,6 +258,7 @@ export function Submissions({
             <Search size={16} />
             <input
               autoFocus={title === 'All submissions'}
+              aria-label="Search history"
               placeholder="Search history"
               value={q}
               onChange={(e) => query(e.target.value)}
@@ -288,12 +298,30 @@ export function Submissions({
             <span>
               {x.problem}
               <small>
-                {x.topic} · {x.difficulty || 'Unrated'} ·{' '}
+                {tagsOf(x).join(', ')} · {x.difficulty || 'Unrated'} ·{' '}
                 {x.contest || 'Practice'}
               </small>
+              {!x.ok && (
+                <small>
+                  {x.notes || x.source ? 'Edit review' : 'Add notes or code'}
+                </small>
+              )}
             </span>
-            <span className={x.ok ? 'good' : 'bad'}>{x.verdict}</span>
-            <span>{x.ok ? '—' : types[x.type].name}</span>
+            <span title={x.reason} className={x.ok ? 'good' : 'bad'}>
+              {evidence(x)}
+            </span>
+            <span>
+              {x.ok ? (
+                '—'
+              ) : (
+                <>
+                  {types[x.type].name}
+                  <small className="certainty" title={x.reason}>
+                    {x.confidence} confidence
+                  </small>
+                </>
+              )}
+            </span>
             <span>{fmt(x.day)}</span>
             <ChevronRight size={16} />
           </button>
@@ -364,7 +392,7 @@ function Recurrence({ ctx }) {
               <small>{fmt(r.day)}</small>
             </button>
           ))}
-          <small>Total</small>
+          <small>Contests</small>
           {cats.map((c) => (
             <React.Fragment key={c.i}>
               <strong>{c.name}</strong>
@@ -403,6 +431,7 @@ function Recurrence({ ctx }) {
 
 export function Mistakes({ ctx }) {
   const { rows, s } = ctx
+  const latest = s.loss.findLast((x) => x.failedTest)
   const pending = s.loss.filter((x) => x.type === 5)
   return (
     <>
@@ -412,21 +441,41 @@ export function Mistakes({ ctx }) {
           onClick={() => ctx.show({ kind: 'type', type: 5 })}
         >
           <AlertTriangle size={19} />
-          {pending.length} failures need review. Add notes to uncover more
-          patterns.
+          {pending.length}{' '}
+          {pending.length === 1 ? 'failure needs' : 'failures need'} review. Add
+          notes to classify them.
           <ArrowRight size={16} />
         </button>
       )}
+      {latest && (
+        <button
+          className="panel recent"
+          onClick={() => ctx.show({ kind: 'edit', id: latest.id })}
+        >
+          <small>Latest test evidence</small>
+          <strong>{evidence(latest)}</strong>
+          <span>{latest.problem}</span>
+          <small className="certainty">{latest.confidence} confidence</small>
+          <ChevronRight size={16} />
+        </button>
+      )}
+      <div className="columns forensic">
+        <PatternTable ctx={ctx} all />
+        <Breakdown
+          ctx={ctx}
+          detail
+          open={(type) => ctx.show({ kind: 'type', type })}
+        />
+      </div>
       <Recurrence ctx={ctx} />
-      <PatternTable ctx={ctx} all />
       <div className="halves">
         <Distribution ctx={ctx} />
         <section className="panel distribution">
           <h2>Most affected topics</h2>
-          {group(s.loss, 'topic')
+          {byTag(s.loss)
             .slice(0, 5)
             .map(([name, a]) => {
-              const total = rows.filter((x) => x.topic === name)
+              const total = rows.filter((x) => tagsOf(x).includes(name))
               return (
                 <button
                   key={name}
@@ -440,7 +489,10 @@ export function Mistakes({ ctx }) {
                 >
                   <span className="spread">
                     <strong>{name}</strong>
-                    <span>{a.length} mistakes</span>
+                    <span>
+                      {a.length} mistakes
+                      <Sample n={total.length} />
+                    </span>
                   </span>
                   <div className="track">
                     <div
@@ -461,13 +513,14 @@ export function Mistakes({ ctx }) {
     </>
   )
 }
-function SmallStats({ items }) {
+export function SmallStats({ items, n }) {
   return (
     <section className="panel smallstats">
-      {items.map(([title, value]) => (
+      {items.map(([title, value, sample = n]) => (
         <div key={title}>
           <small>{title}</small>
           <strong>{value}</strong>
+          <Sample n={sample} />
         </div>
       ))}
     </section>
@@ -488,6 +541,7 @@ export function Contests({ ctx }) {
   return (
     <>
       <SmallStats
+        n={rows.length}
         items={[
           ['Completed contests', rounds.length],
           ['Problems solved', sum.solved + ' / ' + sum.attempted],
@@ -510,7 +564,10 @@ export function Contests({ ctx }) {
               .reverse()
               .map((r) => (
                 <button
-                  title={r.name}
+                  aria-pressed={focus === r}
+                  title={
+                    r.name + ' · ' + r.solved + '/' + r.attempted + ' solved'
+                  }
                   key={r.name}
                   className={focus === r ? 'selected' : ''}
                   onClick={() => set(r.name)}
@@ -543,6 +600,8 @@ export function Contests({ ctx }) {
         </section>
         <Distribution ctx={ctx} kind="time" />
       </div>
+      <Strategy round={focus} history={ctx.history} />
+      <RatingTimeline rounds={rounds} ctx={ctx} />
       <section className="panel table">
         <div className="spread">
           <h2>Contest history</h2>
@@ -565,7 +624,9 @@ export function Contests({ ctx }) {
             >
               <span>
                 {r.name}
+                <Sample n={r.rows.length} />
                 <small>{fmt(r.day, true)}</small>
+                <RoundFacts round={r} />
               </span>
               <span>
                 {r.solved} / {r.attempted}
@@ -590,11 +651,12 @@ export function Practice({ ctx }) {
   return (
     <>
       <SmallStats
+        n={rows.length}
         items={[
           ['Practice submissions', rows.length],
           ['Problems solved', s.solved],
           ['Acceptance rate', rows.length ? s.acceptance + '%' : '—'],
-          ['Avg. solve time', duration(s.time)],
+          ['Avg. solve time', duration(s.time), s.timed],
         ]}
       />
       <div className="halves">
@@ -641,8 +703,11 @@ export function Report({ ctx }) {
   const { s, rows, start, end, profile, tasks, setTasks } = ctx
   const pats = patterns(rows).filter((p) => p.type !== 5 && p.problems > 1)
   const cards = insights(rows)
+  const plan = training(rows)
+  const practice = practiceIndex(ctx.history)
   const goals = [
     ...new Set([
+      ...plan.weekly,
       ...patterns(rows).map((p) => types[p.type].action),
       ...cards.map((c) => c.action),
     ]),
@@ -682,14 +747,25 @@ export function Report({ ctx }) {
             <Printer />
             Print / PDF
           </button>
+          <DNA ctx={ctx} cards={cards} />
         </div>
       </div>
       <SmallStats
+        n={rows.length}
         items={[
           ['Contests', unique(rows, 'contest')],
           ['Submissions', rows.length],
           ['Problems solved', s.solved],
           ['Mistakes', s.failed],
+          [
+            'Upsolved',
+            contestStats(rows).reduce(
+              (n, r) =>
+                n +
+                strategy(r, practice).items.filter((x) => x.solvedLater).length,
+              0,
+            ),
+          ],
         ]}
       />
       <section className="panel reportblock">
@@ -697,11 +773,17 @@ export function Report({ ctx }) {
           <ChartNoAxesCombined />
           Performance findings
         </h2>
+        {!cards.length && (
+          <p>More comparable attempts are needed before drawing conclusions.</p>
+        )}
         {cards.map((c) => (
-          <article key={c.title}>
+          <article
+            key={c.title}
+            className={(c.smallest ?? c.n) < 5 ? 'limited' : ''}
+          >
             <h3>{c.title}</h3>
             <p>
-              {c.body} {c.evidence}
+              {c.body} {c.evidence} · {confidence(c.n)}
             </p>
           </article>
         ))}
@@ -713,9 +795,13 @@ export function Report({ ctx }) {
         </h2>
         {pats.length ? (
           pats.map((p) => (
-            <article key={p.name}>
+            <article
+              key={p.name}
+              className={p.rows.length < 5 ? 'limited' : ''}
+            >
               <h3>
                 {p.name} · {p.impact} impact
+                <Sample n={p.rows.length} />
               </h3>
               <p>
                 {p.rows.length} failures ({percent(p.rows.length, s.failed)}% of
@@ -734,8 +820,8 @@ export function Report({ ctx }) {
         )}
         <p>
           {s.loss.filter((x) => x.type === 5).length} unclassified errors.
-          Categories are based on notes, code comparisons, verdicts and manual
-          review. Associations do not prove causation.
+          Categories are based on notes, code comparisons, test clues, verdicts
+          and manual review. Associations do not prove causation.
         </p>
       </section>
       {s.loss.some((x) => x.source) && (
@@ -774,7 +860,10 @@ export function Report({ ctx }) {
       <section className="panel reportblock">
         <h2>
           <Target />
-          Improvement plan
+          Weekly improvement plan{' '}
+          <small className="planprogress">
+            {goals.filter((g) => tasks[g]).length} / {goals.length} complete
+          </small>
         </h2>
         {goals.map((g) => (
           <label className="goal" key={g}>
@@ -787,224 +876,8 @@ export function Report({ ctx }) {
           </label>
         ))}
       </section>
+      <NextUp plan={plan} history={ctx.history} />
     </div>
   )
 }
-export function Detail({ ctx, modal }) {
-  const { kind, name, ids, type } = modal
-  const membership = new Set(ids)
-  const rows =
-    kind === 'pattern'
-      ? ctx.rows.filter((x) => x.pattern === name)
-      : kind === 'type'
-        ? ctx.rows.filter((x) => x.type === type)
-        : kind === 'round'
-          ? ctx.rows.filter((x) => x.contest === name)
-          : ctx.rows.filter((x) => membership.has(x.id))
-  const t = rows[0]?.type
-  const s = summary(rows)
-  return (
-    <div className="stack detail">
-      {kind === 'round' ? (
-        <>
-          <SmallStats
-            items={[
-              ['Solved', s.solved + '/' + s.attempted],
-              ['Retries', s.retries],
-              ['Failed', s.errors],
-              ['Unsolved', s.abandoned],
-            ]}
-          />
-          <h3>Solve order</h3>
-          <p>
-            {s.problems
-              .filter((x) => x.ac)
-              .sort((a, b) => a.ac.date.localeCompare(b.ac.date))
-              .map((p) => p.ac.problem + ' (' + duration(p.ac.minute) + ')')
-              .join(' → ') || 'No accepted attempts.'}
-          </p>
-          <h3>Problem timeline</h3>
-          <p>
-            Attempts in chronological order, measured from the start of the
-            round. Unsolved problems are possible abandonments.
-          </p>
-          {s.problems
-            .sort((a, b) => a.first.date.localeCompare(b.first.date))
-            .map((p) => (
-              <section className="panel timeline" key={p.first.problem}>
-                <div className="spread">
-                  <strong>{p.first.problem}</strong>
-                  <span>
-                    {p.ac
-                      ? 'Solved in ' +
-                        duration(p.ac.elapsed) +
-                        (p.ac.estimated ? ' (est.)' : '')
-                      : 'Unsolved'}
-                  </span>
-                </div>
-                <div className="flex">
-                  {p.rows.map((x) => (
-                    <button
-                      className={'badge ' + (x.ok ? 'Low' : 'High')}
-                      key={x.id}
-                      onClick={() => ctx.show({ kind: 'edit', id: x.id })}
-                    >
-                      {duration(x.minute)} · {x.verdict}
-                    </button>
-                  ))}
-                </div>
-              </section>
-            ))}
-        </>
-      ) : (
-        <>
-          <SmallStats
-            items={[
-              ['Submissions', rows.length],
-              ['Problems', unique(rows, 'problem')],
-              ['Contests', unique(rows, 'contest')],
-              ['Topics', unique(rows, 'topic')],
-            ]}
-          />
-          {['type', 'pattern'].includes(kind) && types[t] && (
-            <section className="panel guidance">
-              <h3>Suggested objective</h3>
-              <p>{types[t].action}</p>
-            </section>
-          )}
-        </>
-      )}
-      <Submissions ctx={ctx} rows={rows} title="Evidence" limit={6} />
-    </div>
-  )
-}
-export function Edit({ ctx, id, close }) {
-  const row = ctx.rows.find((x) => x.id === id)
-  const [notes, setNotes] = useState(row.notes)
-  const [source, before] = useState(row.source || ''),
-    [fixed, after] = useState(row.fixed || '')
-  const [override, set] = useState(row.override ?? '')
-  const updates = {
-    notes,
-    source,
-    fixed: row.pairedWith && fixed === row.fixed ? '' : fixed,
-    override: override === '' ? null : Number(override),
-  }
-  const current = classify({ ...row, ...updates, fixed })
-  return (
-    <form
-      className="stack"
-      onSubmit={(e) => {
-        e.preventDefault()
-        ctx.update(id, updates)
-        close()
-      }}
-    >
-      <div>
-        <h3>{row.problem}</h3>
-        <p>
-          {row.contest || 'Practice'} · {fmt(row.day, true)} ·{' '}
-          {row.tags?.length ? row.tags.join(', ') : row.topic} ·{' '}
-          {row.difficulty || 'Unrated'} {row.language && ' · ' + row.language}
-        </p>
-      </div>
-      <section className="panel guidance">
-        <h3 className={row.ok ? 'good' : 'bad'}>{verdicts[row.verdict]}</h3>
-        {!row.ok && (
-          <p>
-            {types[current.type].name} · {current.reason}
-          </p>
-        )}
-        {row.minute != null && (
-          <p>
-            Submitted at {duration(row.minute)} of {duration(row.duration)}
-          </p>
-        )}
-      </section>
-      {!row.ok && (
-        <section className="panel guidance">
-          <h3>In plain English</h3>
-          <p>
-            {explainAttempt({ ...row, ...updates, source, fixed, ...current })}
-          </p>
-        </section>
-      )}
-      {source && (
-        <button
-          type="button"
-          className="btn"
-          onClick={() =>
-            ctx.review({ ...row, source, fixed, notes, ...current })
-          }
-        >
-          <CodeXml />
-          Open in code review
-        </button>
-      )}
-      {row.ok && row.source && (
-        <details className="codecompare">
-          <summary>Accepted code</summary>
-          <textarea rows={9} readOnly value={row.source} />
-        </details>
-      )}
-      {row.url && (
-        <a className="link" href={row.url} target="_blank" rel="noreferrer">
-          View on Codeforces <ArrowUpRight size={16} />
-        </a>
-      )}
-      <label>
-        Review notes
-        <textarea
-          rows="4"
-          value={notes}
-          placeholder="Describe the failing test or fix, e.g. integer overflow in the sum"
-          onChange={(e) => setNotes(e.target.value)}
-        />
-      </label>
-      {!row.ok && (
-        <details open={!!row.source} className="codecompare">
-          <summary>Compare code before and after a fix</summary>
-          <p>
-            {row.pairedWith && row.fixed === fixed
-              ? 'Compared with accepted submission #' +
-                row.pairedWith +
-                ' for the same problem and language. Verify the suggested cause before relying on it.'
-              : 'Paste changed lines to check likely causes. Code stays in your browser and is never executed.'}
-          </p>
-          <label>
-            Failed code
-            <textarea
-              placeholder="for (int i = 0; i <= n; i++)"
-              rows="3"
-              value={source}
-              onChange={(e) => before(e.target.value)}
-            />
-          </label>
-          <label>
-            Corrected code
-            <textarea
-              placeholder="for (int i = 0; i < n; i++)"
-              rows="3"
-              value={fixed}
-              onChange={(e) => after(e.target.value)}
-            />
-          </label>
-        </details>
-      )}
-      {!row.ok && (
-        <label>
-          Classification
-          <select value={override} onChange={(e) => set(e.target.value)}>
-            <option value="">Automatic from notes, code or verdict</option>
-            {types.map((t, i) => (
-              <option key={i} value={i}>
-                {t.name}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-      <button className="btn primary">Save review</button>
-    </form>
-  )
-}
+export { Detail, Edit } from './details'

@@ -1,50 +1,86 @@
 import React from 'react'
-import { FileCode2, Upload, Plus, UserPlus } from 'lucide-react'
+import {
+  FileCode2,
+  Upload,
+  UserPlus,
+  ArrowUpRight,
+  HardDrive,
+} from 'lucide-react'
+import { TraceStack } from './art'
 import { Metrics } from './charts'
-import { verdicts } from './data'
-import { listProfiles, uid } from './workspace'
+import { types, verdicts } from './data'
+import { uid } from './workspace'
 import { languages } from './diagnostics'
 export function Start({ ctx, page }) {
-  const intro = [
-    'Start tracking your performance',
-    'Find patterns in your mistakes',
-    'Analyze your first contest',
-    'Log your first practice attempt',
-    'Create your first report',
+  const [title, prompt] = [
+    [
+      'Start with your submissions',
+      'Import your Codeforces history or a CSV or JSON file to see solve times, acceptance rates and recurring mistakes.',
+    ],
+    [
+      'Find patterns in failed attempts',
+      'Import your submissions or log a practice result. Review the evidence and add notes to classify a mistake.',
+    ],
+    [
+      'Compare completed contests',
+      'Import contest history with round names, start times and verdicts to compare results and retries.',
+    ],
+    [
+      'Build your practice history',
+      'Log a practice result or import previous attempts to see which problems to retry.',
+    ],
+    [
+      'Build a diagnostic report',
+      'Add submissions to see recurring mistakes and turn findings into a practice plan.',
+    ],
   ][page]
   return (
-    <div className="stack">
-      {page === 0 && <Metrics ctx={ctx} />}
+    <div className="stack start">
       <section className="panel onboarding">
-        <h2>{intro}</h2>
-        <p>
-          Import previous submissions or record a practice result. Your
-          dashboard and reports update as you add attempts.
-        </p>
-        <div className="halves">
-          <button onClick={() => ctx.show({ kind: 'import' })}>
-            <span className="tile">
-              <Upload size={20} />
-            </span>
-            <strong>Import history</strong>
-            <small>Use your Codeforces handle or a CSV or JSON file.</small>
-          </button>
-          <button onClick={() => ctx.show({ kind: 'log' })}>
-            <span className="tile">
-              <Plus size={21} />
-            </span>
-            <strong>Log practice</strong>
-            <small>Record a problem, its verdict and what you learned.</small>
-          </button>
+        <div>
+          <h2>{title}</h2>
+          <p>{prompt}</p>
+          <div className="tools">
+            <button
+              className="btn primary"
+              onClick={() => ctx.show({ kind: 'import' })}
+            >
+              <Upload />
+              Import history
+            </button>
+            <button className="btn" onClick={() => ctx.go(5)}>
+              <FileCode2 />
+              Code review
+            </button>
+          </div>
+          <div className="preview-options">
+            <button
+              className="link"
+              onClick={() => ctx.show({ kind: 'import', preset: 'tourist' })}
+            >
+              Try a public handle
+            </button>
+            <button className="link" onClick={ctx.trySample}>
+              Load sample data
+            </button>
+          </div>
         </div>
-        <button className="link" onClick={() => ctx.go(5)}>
-          <FileCode2 />
-          Write or upload code for review
-        </button>
+        <TraceStack />
       </section>
+      {page === 0 && <Metrics ctx={ctx} />}
+      <div className="local-note spread">
+        <span className="flex">
+          <HardDrive size={16} />
+          History and notes stay in this browser.
+        </span>
+        <button className="link" onClick={() => ctx.show({ kind: 'profiles' })}>
+          Manage profiles <ArrowUpRight />
+        </button>
+      </div>
     </div>
   )
 }
+
 export function LogAttempt({ doc, save }) {
   function submit(e) {
     e.preventDefault()
@@ -63,6 +99,10 @@ export function LogAttempt({ doc, save }) {
           topic: value('topic') || 'Untagged',
           difficulty: Number(value('difficulty')) || null,
           notes: value('notes'),
+          override:
+            value('verdict') !== 'AC' && value('category')
+              ? Number(value('category'))
+              : null,
           minute: null,
           duration: null,
           elapsed: value('elapsed') ? Number(value('elapsed')) : null,
@@ -92,7 +132,7 @@ export function LogAttempt({ doc, save }) {
       </label>
       <label>
         Verdict
-        <select name="verdict" defaultValue="" required>
+        <select name="verdict" defaultValue={doc?.note ? 'WA' : ''} required>
           <option value="" disabled>
             Choose a result
           </option>
@@ -103,6 +143,23 @@ export function LogAttempt({ doc, save }) {
           ))}
         </select>
       </label>
+      {doc?.note && (
+        <label>
+          Suggested category
+          <select name="category" defaultValue="2">
+            <option value="">Use automatic rules</option>
+            {types.map((item, i) => (
+              <option key={item.name} value={i}>
+                {item.name}
+              </option>
+            ))}
+          </select>
+          <small>
+            A mismatch alone cannot establish the cause. Change the suggestion
+            before saving if needed.
+          </small>
+        </label>
+      )}
       <label>
         Topic (optional)
         <input name="topic" placeholder="e.g. Arrays" maxLength={70} />
@@ -128,6 +185,7 @@ export function LogAttempt({ doc, save }) {
         <textarea
           rows="2"
           name="notes"
+          defaultValue={doc?.note ?? ''}
           placeholder="What went wrong or what helped?"
         />
       </label>
@@ -135,8 +193,8 @@ export function LogAttempt({ doc, save }) {
     </form>
   )
 }
-export function Profiles({ project, change }) {
-  const others = listProfiles().filter((x) => x.key !== project.key)
+export function Profiles({ project, change, profiles }) {
+  const others = profiles.filter((x) => x.key !== project.key)
   return (
     <div className="stack">
       <p>

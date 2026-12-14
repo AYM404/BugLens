@@ -7,15 +7,14 @@ import {
   Timer,
   TriangleAlert,
   Info,
-  ArrowRight,
-  Sparkles,
+  Lightbulb,
   ChevronLeft,
   ChevronRight,
   MoveUpRight,
   ChevronDown,
   Check,
 } from 'lucide-react'
-import { bins, percent, insights } from './analytics'
+import { Sample, confidence, bins, percent, insights } from './analytics'
 import { types, fmt } from './data'
 
 export function Menu({ label, choices, value, onChange, icon, small }) {
@@ -34,10 +33,24 @@ export function Menu({ label, choices, value, onChange, icon, small }) {
     }
   }, [open])
   return (
-    <div className="menu" ref={ref}>
+    <div
+      className="menu"
+      ref={ref}
+      onBlur={(e) => {
+        if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget))
+          set(false)
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') ref.current.firstElementChild.focus()
+      }}
+    >
       <button
         aria-label={label}
+        title={label}
         aria-expanded={open}
+        aria-description={String(
+          choices.find((x) => x[0] === value)?.[1] ?? '',
+        )}
         className={'btn ' + (small ? 'small' : '')}
         onClick={() => set(!open)}
       >
@@ -51,6 +64,7 @@ export function Menu({ label, choices, value, onChange, icon, small }) {
             <button
               key={key}
               onClick={() => {
+                ref.current.firstElementChild.focus()
                 onChange(key)
                 set(false)
               }}
@@ -94,8 +108,9 @@ function curve(pts, t = 0.16) {
     })
     .join(' ')
 }
-function Spark({ values, color, id }) {
+function Spark({ values, color }) {
   const valid = values.filter((x) => x != null)
+  if (valid.length < 2) return null
   const low = Math.min(...valid),
     hi = Math.max(...valid)
   const d = curve(
@@ -106,7 +121,12 @@ function Spark({ values, color, id }) {
     0.12,
   )
   return (
-    <svg preserveAspectRatio="none" className="spark" viewBox="0 0 100 46">
+    <svg
+      aria-hidden="true"
+      preserveAspectRatio="none"
+      className="spark"
+      viewBox="0 0 100 46"
+    >
       <path
         d={d}
         stroke={color}
@@ -123,22 +143,22 @@ const metrics = [
     'Problems solved',
     'solved',
     CodeXml,
-    '#8588ff',
+    'var(--accent)',
     'Distinct problem names with at least one accepted submission.',
   ],
   [
     'Acceptance rate',
     'acceptance',
     CircleCheck,
-    '#22c55e',
+    'var(--success)',
     'Accepted submissions divided by all submissions.',
   ],
-  ['Avg. solve time', 'time', Timer, '#38bdf8', ''],
+  ['Avg. solve time', 'time', Timer, 'var(--time)', ''],
   [
     'Total mistakes',
     'failed',
     TriangleAlert,
-    '#f87171',
+    'var(--error)',
     'All unsuccessful attempts, including retries.',
   ],
 ]
@@ -151,7 +171,7 @@ export function Metrics({ ctx }) {
     Math.max(1, Math.ceil((end - start + 1) / 14)),
   )
   return (
-    <div className="metrics">
+    <div className="metrics panel">
       {metrics.map(([label, k, Icon, c, hint], i) => {
         const value = s[k],
           past = previous[k]
@@ -162,7 +182,14 @@ export function Metrics({ ctx }) {
         const better = i < 2 ? change > 0 : change < 0
         const mins = Math.floor(Math.round((value || 0) * 60) / 60)
         return (
-          <section key={k} className="metric panel" style={{ '--tone': c }}>
+          <section
+            key={k}
+            className={
+              'metric ' +
+              ((k === 'time' ? s.timed : rows.length) < 5 ? 'limited' : '')
+            }
+            style={{ '--tone': c }}
+          >
             <div className="flex label">
               <span className="tile">
                 <Icon size={18} />
@@ -191,28 +218,39 @@ export function Metrics({ ctx }) {
                 value + (i === 1 ? '%' : '')
               )}
             </div>
+            {rows.length > 0 && (
+              <Sample n={k === 'time' ? s.timed : rows.length} />
+            )}
             <div className="change">
-              {change != null ? (
+              {rows.length === 0 ? null : change != null ? (
                 <>
                   <span className={change === 0 ? '' : better ? 'good' : 'bad'}>
                     {change !== 0 &&
                       (change > 0 ? <ArrowUpRight /> : <ArrowDownRight />)}
                     {Math.abs(change)}%
                   </span>{' '}
-                  vs previous
+                  vs previous period
                 </>
               ) : (
                 <>
                   {k === 'time'
                     ? s.timed +
                       (s.timed === 1 ? ' timed solve' : ' timed solves')
-                    : rows.length +
-                      (rows.length === 1 ? ' submission' : ' submissions')}
+                    : k === 'acceptance'
+                      ? s.count + ' of ' + rows.length + ' accepted'
+                      : k === 'failed'
+                        ? 'Unsuccessful attempts'
+                        : 'Distinct problems'}
                 </>
               )}
             </div>
+            {k === 'time' && s.estimated > 0 && (
+              <small className="estimate">
+                Includes {s.estimated} estimated
+              </small>
+            )}
             {values.length > 1 && value != null && (
-              <Spark values={values.map((b) => b[k])} color={c} id={k} />
+              <Spark values={values.map((b) => b[k])} color={c} />
             )}
           </section>
         )
@@ -235,8 +273,8 @@ export function Trend({ ctx }) {
   const points = bins(rows, start, end, size)
   const [hidden, hide] = useState([])
   const lines = [
-    ['count', 'Accepted', '#818cf8'],
-    ['failed', 'Failed', '#f97382'],
+    ['count', 'Accepted', 'var(--accepted)'],
+    ['failed', 'Failed', 'var(--failed)'],
   ]
   const shown = lines.filter((x) => !hidden.includes(x[0]))
   const max = Math.max(...points.flatMap((p) => shown.map(([k]) => p[k])), 4)
@@ -281,11 +319,13 @@ export function Trend({ ctx }) {
           >
             <i style={{ background: c }} />
             {l}
+            <b>{ctx.s[k]}</b>
           </button>
         ))}
       </div>
       <div
         className="graph"
+        onFocus={() => setHover((h) => h ?? 0)}
         tabIndex={0}
         role="group"
         aria-label="Submissions over time. Use arrow keys to inspect data."
@@ -326,6 +366,14 @@ export function Trend({ ctx }) {
             )
             return (
               <g key={k}>
+                {k === 'count' && n > 1 && (
+                  <path
+                    className="area"
+                    d={d + ' L100 100 H0 Z'}
+                    fill={c}
+                    fillOpacity=".09"
+                  />
+                )}
                 <path
                   d={d}
                   fill="none"
@@ -341,7 +389,7 @@ export function Trend({ ctx }) {
         {shown.map(([k, , c]) =>
           points.map(
             (p, i) =>
-              (i === h || n === 1 || i === n - 1) && (
+              (i === h || n <= 12 || i === n - 1) && (
                 <i
                   key={k + i}
                   className="point"
@@ -358,11 +406,13 @@ export function Trend({ ctx }) {
         {h != null && (
           <div className="cross" style={{ left: pos(h) + '%' }}>
             <div
+              role="status"
               className="hoverbox"
               style={pos(h) > 56 ? { right: 10 } : { left: 10 }}
             >
               {points[h].label}
               {size > 1 && ' – ' + fmt(points[h].last)}
+              <Sample n={points[h].rows.length} />
               {shown.map(([k, l, c]) => (
                 <div key={k} className="spread">
                   <span>
@@ -379,7 +429,7 @@ export function Trend({ ctx }) {
     </section>
   )
 }
-export function Breakdown({ ctx, open }) {
+export function Breakdown({ ctx, open, detail = false }) {
   const { s } = ctx
   const [hover, set] = useState(null)
   let a = 0
@@ -388,6 +438,40 @@ export function Breakdown({ ctx, open }) {
     .filter((t) => t.rows.length)
     .sort((a, b) => b.rows.length - a.rows.length)
   const current = parts.find((t) => t.i === hover)
+  if (detail && parts.length)
+    return (
+      <section className="panel causes">
+        <div className="spread">
+          <h2>Failures by cause</h2>
+          <small>{s.failed} total</small>
+        </div>
+        <p>Choose a cause to inspect the submissions.</p>
+        <div className="categories">
+          {parts.map((t) => {
+            const share = percent(t.rows.length, s.failed)
+            return (
+              <button key={t.i} onClick={() => open(t.i)}>
+                <span className="spread">
+                  {t.name}
+                  <span>
+                    <strong>{t.rows.length}</strong> · {share}%
+                    <Sample n={t.rows.length} />
+                  </span>
+                </span>
+                <span className="track">
+                  <span
+                    style={{
+                      width: (t.rows.length / s.failed) * 100 + '%',
+                      background: t.color,
+                    }}
+                  />
+                </span>
+              </button>
+            )
+          })}
+        </div>
+      </section>
+    )
   return (
     <section className="panel breakdown">
       <div className="spread">
@@ -398,13 +482,15 @@ export function Breakdown({ ctx, open }) {
             inspect the evidence.
           </InfoTip>
         </h2>
-        <button
-          className="icon"
-          onClick={() => open()}
-          aria-label="Open mistakes"
-        >
-          <MoveUpRight size={19} />
-        </button>
+        {!detail && (
+          <button
+            className="icon"
+            onClick={() => open()}
+            aria-label="Open mistakes"
+          >
+            <MoveUpRight size={19} />
+          </button>
+        )}
       </div>
       {s.failed ? (
         <div className="breakbody">
@@ -445,12 +531,18 @@ export function Breakdown({ ctx, open }) {
             {parts.map((t) => (
               <button
                 key={t.i}
+                title={t.rows.length + ' of ' + s.failed + ' failed attempts'}
+                onFocus={() => set(t.i)}
+                onBlur={() => set(null)}
                 onPointerEnter={() => set(t.i)}
                 onPointerLeave={() => set(null)}
                 onClick={() => open(t.i)}
               >
                 <i style={{ background: t.color }} />
-                {t.name}
+                <span>
+                  {t.name}
+                  <Sample n={t.rows.length} />
+                </span>
                 <strong>{percent(t.rows.length, s.failed)}%</strong>
               </button>
             ))}
@@ -465,12 +557,22 @@ export function Breakdown({ ctx, open }) {
 export function Insight({ ctx, go }) {
   const cards = insights(ctx.rows)
   const [index, set] = useState(0)
+  if (!cards.length)
+    return (
+      <section className="panel insight">
+        <h2>Key insights</h2>
+        <p className="empty">
+          No comparable groups yet. Add at least three attempts per group.
+        </p>
+        <Sample n={ctx.rows.length} />
+      </section>
+    )
   const c = cards[index % cards.length]
   return (
     <section className="panel insight">
       <div className="spread">
         <h2>
-          <Sparkles size={18} color="var(--accent)" />
+          <Lightbulb size={18} color="var(--accent)" />
           Key insights
         </h2>
         {cards.length > 1 && (
@@ -491,9 +593,12 @@ export function Insight({ ctx, go }) {
         )}
       </div>
 
-      <div className="insighttext">
+      <div className="insighttext" key={index} aria-live="polite">
         <h3>{c.title}</h3>
         <p>{c.body}</p>
+        <small className={(c.smallest ?? c.n) < 5 ? 'low-sample' : ''}>
+          {c.evidence} · {confidence(c.n)}
+        </small>
         <div className="recommendation">
           <b>Next step</b>
           <p>{c.action}</p>

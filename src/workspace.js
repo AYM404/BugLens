@@ -55,6 +55,34 @@ function fingerprint(row) {
   ])
 }
 export function mergeHistory(project, incoming) {
+  const refreshed = new Map(
+    incoming.data.filter((x) => x.id?.startsWith('cf-')).map((x) => [x.id, x]),
+  )
+  const previous = project.data.map((x) => {
+    const fresh = refreshed.get(x.id)
+    if (!fresh) return x
+    const updated = { ...x }
+    for (const k of [
+      'oldRating',
+      'newRating',
+      'rank',
+      'tags',
+      'primaryTopic',
+      'language',
+      'programmingLanguage',
+      'problemId',
+      'contestId',
+      'submissionId',
+      'creationTimeSeconds',
+      'passedTestCount',
+      'failedTest',
+      'memoryConsumedBytes',
+      'timeConsumedMillis',
+      'difficulty',
+    ])
+      if (fresh[k] != null) updated[k] = fresh[k]
+    return updated
+  })
   const seen = new Map()
   for (const x of project.data) {
     const key = fingerprint(x)
@@ -77,5 +105,5 @@ export function mergeHistory(project, incoming) {
     project.profile === 'My workspace' && incoming.profile?.startsWith('@')
       ? incoming.profile
       : project.profile
-  return { ...project, profile, data: [...project.data, ...more] }
+  return { ...project, profile, data: [...previous, ...more] }
 }
