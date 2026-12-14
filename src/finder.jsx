@@ -1,3 +1,5 @@
+import { loadAssets } from './runner.js'
+import { runtimes } from './runtimes.js'
 import React, { useState, useEffect, useRef } from 'react'
 import workerText from './python-worker.js'
 import { exampleInput, findMismatch } from './counter'
@@ -82,30 +84,9 @@ export function Finder({ doc, log }) {
     tell('Loading local Python…')
     show(null)
     try {
-      const assets = Object.fromEntries(
-        await Promise.all(
-          [
-            'pyodide.js',
-            'pyodide.asm.js',
-            'pyodide.asm.wasm',
-            'python_stdlib.zip',
-            'pyodide-lock.json',
-          ].map(async (file) => {
-            const res = await fetch(new URL('runtime/' + file, location.href), {
-              signal: AbortSignal.any([
-                abort.signal,
-                AbortSignal.timeout(15000),
-              ]),
-              redirect: 'error',
-            })
-            if (
-              !res.ok ||
-              res.headers.get('content-type')?.includes('text/html')
-            )
-              throw Error('Local Python unavailable. Use the CodeTrace server.')
-            return [file, await res.arrayBuffer()]
-          }),
-        ),
+      const assets = await loadAssets(
+        runtimes.py,
+        AbortSignal.any([abort.signal, AbortSignal.timeout(15000)]),
       )
       frame.hidden = true
       frame.sandbox = 'allow-scripts'
@@ -149,7 +130,8 @@ export function Finder({ doc, log }) {
   return (
     <details className="panel finder">
       <summary>Find counterexample · Python</summary>
-      {location.protocol === 'file:' ? (
+      {location.protocol === 'file:' &&
+      !document.getElementById('asset-pyodide.js') ? (
         <p>
           Python execution is disabled in the standalone file. Start the local
           server to use this tool.

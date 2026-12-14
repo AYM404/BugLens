@@ -1,62 +1,4 @@
-import { readFileSync, existsSync, readdirSync } from 'node:fs'
-import { zipSync } from 'fflate'
-function archive(req, res) {
-  const files = [
-    'README.md',
-    'playwright.config.js',
-    'ASSUMPTIONS.md',
-    'DEMO_SCRIPT.md',
-    'docs/overview.png',
-    'LICENSE',
-    '.github/workflows/check.yml',
-    '.prettierrc.json',
-    'eslint.config.js',
-    '.gitignore',
-    'example.csv',
-    'package.json',
-    'package-lock.json',
-    'vite.config.js',
-    'index.html',
-    ...['src', 'tests', 'e2e'].flatMap((dir) =>
-      readdirSync(dir)
-        .filter((f) => /\.(css|jsx|js)$/.test(f))
-        .map((f) => dir + '/' + f),
-    ),
-  ]
-  const entries = Object.fromEntries(files.map((f) => [f, readFileSync(f)]))
-  entries['CodeTrace.html'] = readFileSync(
-    existsSync('dist/index.html') ? 'dist/index.html' : 'CodeTrace.html',
-  )
-  for (const pkg of [
-    '@fontsource-variable/inter',
-    '@fontsource-variable/space-grotesk',
-    'react',
-    'react-dom',
-    'lucide-react',
-    'papaparse',
-    'fflate',
-    ...Object.keys(
-      JSON.parse(readFileSync('package-lock.json', 'utf8')).packages,
-    )
-      .filter((k) =>
-        /^node_modules\/(@codemirror|@lezer|@marijn|crelt|style-mod|w3c-keyname|bidi-js|@types\/trusted-types)/.test(
-          k,
-        ),
-      )
-      .map((k) => k.slice('node_modules/'.length)),
-  ]) {
-    const license = ['LICENSE', 'LICENSE.txt', 'LICENSE.md'].find((file) =>
-      existsSync('node_modules/' + pkg + '/' + file),
-    )
-    if (license)
-      entries['licenses/' + pkg.replace('/', '-') + '.txt'] = readFileSync(
-        'node_modules/' + pkg + '/' + license,
-      )
-  }
-  res.setHeader('Content-Type', 'application/zip')
-  res.setHeader('Content-Disposition', 'attachment; filename="CodeTrace.zip"')
-  res.end(zipSync(entries))
-}
+import { assets, assetBytes, runtimePlugin } from './runtime-assets.js'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { viteSingleFile } from 'vite-plugin-singlefile'
@@ -82,23 +24,14 @@ async function readPublic(method, signal) {
   return data.result
 }
 function setup(server) {
-  server.middlewares.use('/CodeTrace.zip', archive)
   server.middlewares.use('/runtime', (req, res) => {
     const file = req.url.slice(1)
-    if (
-      ![
-        'pyodide.js',
-        'pyodide.asm.js',
-        'pyodide.asm.wasm',
-        'python_stdlib.zip',
-        'pyodide-lock.json',
-      ].includes(file)
-    ) {
+    if (!assets.has(file)) {
       res.statusCode = 404
       return res.end()
     }
     res.setHeader('Content-Type', 'application/octet-stream')
-    res.end(readFileSync('node_modules/pyodide/' + file))
+    res.end(assetBytes(file))
   })
   server.middlewares.use('/api/problems', async (req, res) => {
     res.setHeader('Content-Type', 'application/json')
@@ -173,6 +106,7 @@ function setup(server) {
 }
 export default defineConfig({
   plugins: [
+    runtimePlugin(),
     react(),
     viteSingleFile(),
     {

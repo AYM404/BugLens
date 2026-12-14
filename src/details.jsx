@@ -105,6 +105,10 @@ export function Edit({ ctx, id, close }) {
   const [override, set] = useState(row.override ?? '')
   const updates = {
     notes,
+    detectedType:
+      notes === row.notes && source === (row.source || '')
+        ? row.detectedType
+        : null,
     source,
     fixed: row.pairedWith && fixed === row.fixed ? '' : fixed,
     override: override === '' ? null : Number(override),
@@ -231,7 +235,11 @@ export function Edit({ ctx, id, close }) {
           <label>
             Classification
             <select value={override} onChange={(e) => set(e.target.value)}>
-              <option value="">Automatic from notes, code or verdict</option>
+              <option value="">
+                {updates.detectedType != null
+                  ? 'Automatic from Code review'
+                  : 'Automatic from notes, code or verdict'}
+              </option>
               {types.map((t, i) => (
                 <option key={i} value={i}>
                   {t.name}

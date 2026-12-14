@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useState } from 'react'
 import {
   FileCode2,
   Upload,
@@ -82,84 +82,36 @@ export function Start({ ctx, page }) {
 }
 
 export function LogAttempt({ doc, save }) {
-  function submit(e) {
-    e.preventDefault()
-    const f = new FormData(e.currentTarget)
-    const value = (k) => String(f.get(k) || '').trim()
-    const id = uid()
-    save({
-      data: [
-        {
-          id,
-          submissionId: id,
-          problem: value('problem'),
-          date: new Date().toISOString(),
-          contest: '',
-          verdict: value('verdict'),
-          topic: value('topic') || 'Untagged',
-          difficulty: Number(value('difficulty')) || null,
-          notes: value('notes'),
-          override:
-            value('verdict') !== 'AC' && value('category')
-              ? Number(value('category'))
-              : null,
-          minute: null,
-          duration: null,
-          elapsed: value('elapsed') ? Number(value('elapsed')) : null,
-          source: doc?.text || '',
-          language: languages[doc?.lang] || '',
-          fixed: '',
-        },
-      ],
-    })
+  const suggested =
+    doc?.suggestion ||
+    (doc?.note
+      ? {
+          verdict: 'WA',
+          category: 2,
+          notes: doc.note,
+          origin: 'the Python comparison',
+        }
+      : { verdict: '', category: '', notes: '' })
+  const [verdict, setVerdict] = useState(suggested.verdict)
+  const [category, setCategory] = useState(suggested.category)
+  const [notes, setNotes] = useState(suggested.notes)
+  function changeVerdict(next) {
+    setVerdict(next)
+    if (!doc) return
+    if (next === suggested.verdict) {
+      setCategory(suggested.category)
+      if (!notes) setNotes(suggested.notes)
+    } else {
+      setCategory(
+        { TLE: 4, MLE: 4, CE: 1, PE: 1 }[next] ??
+          (!suggested.verdict ? suggested.category : ''),
+      )
+      if (next === 'AC' && notes === suggested.notes) setNotes('')
+    }
   }
-  return (
-    <form className="stack" onSubmit={submit}>
-      <p>
-        Record the result from your judge or practice session.
-        {doc ? ' This saves a copy of your current code with the attempt.' : ''}
-      </p>
-      <label>
-        Problem name
-        <input
-          name="problem"
-          placeholder="Problem name or ID"
-          defaultValue={doc?.name || ''}
-          required
-          pattern=".*\S.*"
-          maxLength={180}
-        />
-      </label>
-      <label>
-        Verdict
-        <select name="verdict" defaultValue={doc?.note ? 'WA' : ''} required>
-          <option value="" disabled>
-            Choose a result
-          </option>
-          {Object.entries(verdicts).map(([k, v]) => (
-            <option key={k} value={k}>
-              {v}
-            </option>
-          ))}
-        </select>
-      </label>
-      {doc?.note && (
-        <label>
-          Suggested category
-          <select name="category" defaultValue="2">
-            <option value="">Use automatic rules</option>
-            {types.map((item, i) => (
-              <option key={item.name} value={i}>
-                {item.name}
-              </option>
-            ))}
-          </select>
-          <small>
-            A mismatch alone cannot establish the cause. Change the suggestion
-            before saving if needed.
-          </small>
-        </label>
-      )}
+  const optionalFields = (
+    <>
+      {' '}
       <label>
         Topic (optional)
         <input name="topic" placeholder="e.g. Arrays" maxLength={70} />
@@ -180,15 +132,127 @@ export function LogAttempt({ doc, save }) {
           />
         </label>
       </div>
+    </>
+  )
+  function submit(e) {
+    e.preventDefault()
+    const f = new FormData(e.currentTarget)
+    const value = (k) => String(f.get(k) || '').trim()
+    const id = uid()
+    const selected =
+      !doc || verdict === 'AC' || category === '' ? null : Number(category)
+    const detected =
+      selected != null &&
+      selected === suggested.category &&
+      (!suggested.verdict || verdict === suggested.verdict)
+    save({
+      data: [
+        {
+          id,
+          submissionId: id,
+          problem: value('problem'),
+          date: new Date().toISOString(),
+          contest: '',
+          verdict: value('verdict'),
+          topic: value('topic') || 'Untagged',
+          difficulty: Number(value('difficulty')) || null,
+          notes: value('notes'),
+          detectedType: detected ? selected : null,
+          override: detected ? null : selected,
+          minute: null,
+          duration: null,
+          elapsed: value('elapsed') ? Number(value('elapsed')) : null,
+          source: doc?.text || '',
+          language: languages[doc?.lang] || '',
+          fixed: '',
+        },
+      ],
+    })
+  }
+  return (
+    <form className="stack" onSubmit={submit}>
+      <p>
+        {suggested.origin
+          ? 'Filled from ' +
+            suggested.origin +
+            '. You can edit the details before saving.'
+          : doc
+            ? 'Choose the judge result. A local run alone cannot confirm acceptance.'
+            : 'Record the result from your judge or practice session.'}
+        {doc && ' This saves a copy of your current code.'}
+      </p>
+      <label>
+        Problem name
+        <input
+          name="problem"
+          placeholder="Problem name or ID"
+          defaultValue={doc?.problem || doc?.name || ''}
+          required
+          pattern=".*\S.*"
+          maxLength={180}
+        />
+      </label>
+      <label>
+        Verdict
+        <select
+          name="verdict"
+          value={verdict}
+          onChange={(e) => changeVerdict(e.target.value)}
+          required
+        >
+          <option value="" disabled>
+            Choose a result
+          </option>
+          {Object.entries(verdicts).map(([k, v]) => (
+            <option key={k} value={k}>
+              {v}
+            </option>
+          ))}
+        </select>
+      </label>
+      {doc && verdict !== 'AC' && (
+        <label>
+          Error category
+          <select
+            name="category"
+            value={category}
+            onChange={(e) => setCategory(e.target.value)}
+          >
+            <option value="">Use automatic rules</option>
+            {types.map((item, i) => (
+              <option key={item.name} value={i}>
+                {item.name}
+              </option>
+            ))}
+          </select>
+          {doc.note && (
+            <small>A mismatch alone cannot establish the cause.</small>
+          )}
+          {!suggested.verdict && suggested.origin && !verdict && (
+            <small>
+              Choose the result. A warning alone doesn’t establish a failure.
+            </small>
+          )}
+        </label>
+      )}
       <label>
         Review notes (optional)
         <textarea
-          rows="2"
+          rows={suggested.notes ? 4 : 2}
           name="notes"
-          defaultValue={doc?.note ?? ''}
+          value={notes}
+          onChange={(e) => setNotes(e.target.value)}
           placeholder="What went wrong or what helped?"
         />
       </label>
+      {doc?.suggestion ? (
+        <details className="codecompare">
+          <summary>Topic, difficulty and time (optional)</summary>
+          <div className="stack">{optionalFields}</div>
+        </details>
+      ) : (
+        optionalFields
+      )}
       <button className="btn primary">Save attempt</button>
     </form>
   )

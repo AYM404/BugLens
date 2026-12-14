@@ -1566,3 +1566,115 @@ button:has(.low-sample) strong {
     grid-template-columns: minmax(0, 1fr) minmax(0, 40%);
   }
 }
+.runpanel {
+  padding: 16px 18px;
+  min-width: 0;
+}
+.runhead h2,
+.runstatus {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.runhead h2 small {
+  font:
+    500 12px Inter,
+    sans-serif;
+  color: var(--muted);
+  margin-left: 5px;
+}
+.runbody {
+  display: grid;
+  grid-template-columns: minmax(160px, 1fr) minmax(0, 2fr);
+  gap: 18px;
+  margin: 12px 0;
+}
+.runbody.query {
+  grid-template-columns: minmax(0, 1fr);
+}
+.runbody label,
+.runoutput {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  color: var(--sub);
+  font-size: 13px;
+  font-weight: 500;
+}
+.runpanel textarea,
+.runlog {
+  border-radius: 8px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  font:
+    13px/1.6 Consolas,
+    monospace;
+  min-height: 106px;
+  flex: 1;
+  padding: 12px;
+  color: var(--white);
+  width: 100%;
+  resize: vertical;
+}
+.runlog {
+  max-height: 320px;
+  overflow: auto;
+  resize: none;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+}
+.runlog pre {
+  font: inherit;
+  white-space: pre-wrap;
+  color: var(--white);
+  margin: 0 0 8px;
+}
+.runlog .stderr,
+.runstatus.failed {
+  color: var(--error);
+}
+.runstatus {
+  color: var(--bright);
+  font-size: 12px;
+}
+.runstatus.passed {
+  color: var(--success);
+}
+.runpanel .privacy {
+  margin: 0;
+}
+.codebar .popup {
+  max-height: min(340px, 52vh);
+  overflow: auto;
+}
+@media (max-width: 690px) {
+  .runbody {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .runhead h2 small {
+    display: none;
+  }
+  .runpanel {
+    padding: 14px;
+  }
+  .codebar .btn {
+    padding-inline: 7px;
+  }
+}
+
+.runhint {
+  font:
+    13px/1.5 Inter,
+    sans-serif;
+  color: var(--sub);
+  margin: 8px 0;
+}
+@media (max-width: 360px) {
+  .codebar .icon {
+    width: 20px;
+  }
+  .codebar .btn {
+    padding-inline: 4px;
+  }
+}

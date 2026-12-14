@@ -188,6 +188,7 @@ function Workspace({ session }) {
         row.problem.replace(/[^A-Za-z0-9_-]+/g, '_') + '.' + lang,
         row.source,
       )
+      doc.problem = row.problem
       if (!row.ok)
         doc.context = {
           message: explainAttempt(row),
@@ -253,7 +254,7 @@ function Workspace({ session }) {
     edit: 'Submission review',
     type: types[m?.type]?.name,
     reset: 'Clear this profile?',
-    log: 'Log practice',
+    log: m?.doc?.suggestion ? 'Log problem' : 'Log practice',
     profiles: 'Local profiles',
   }
   const Page = [null, Mistakes, Contests, Practice, Report][page]
@@ -498,9 +499,10 @@ function Workspace({ session }) {
               <div>
                 <h3>Review a solution</h3>
                 <p>
-                  Upload .c, .cpp, .java or .py files. Select an issue to go to
-                  its line. Apply a suggested change, then use Ctrl + Z or ⌘ + Z
-                  to undo. Download the code before leaving the page.
+                  Upload source files or paste code. Use Run to test a program
+                  with input. Select an issue to go to its line. Apply a
+                  suggested change, then use Ctrl + Z or ⌘ + Z to undo. Download
+                  the code before leaving the page.
                 </p>
               </div>
               <button className="btn primary" onClick={() => go(5)}>
@@ -575,10 +577,14 @@ function Workspace({ session }) {
               {location.protocol !== 'file:' && (
                 <a
                   className="link"
-                  download="CodeTrace.zip"
-                  href="/CodeTrace.zip"
+                  download="CodeTrace-offline.zip"
+                  href={
+                    import.meta.env.DEV
+                      ? 'https://aym404.github.io/CodeTrace/CodeTrace-offline.zip'
+                      : './CodeTrace-offline.zip'
+                  }
                 >
-                  <MonitorDown size={16} /> Download project and offline app
+                  <MonitorDown size={16} /> Download offline app
                 </a>
               )}
             </div>

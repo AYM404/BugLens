@@ -34,7 +34,7 @@ test('preview is disposable, navigable, and works on mobile', async ({
       await page.waitForTimeout(230)
       if (process.env.CT_SCREENSHOT && width === 1440 && name === 'Overview')
         await page.screenshot({
-          path: 'docs/overview.png',
+          path: 'docs/dashboard.png',
           animations: 'disabled',
           fullPage: true,
         })

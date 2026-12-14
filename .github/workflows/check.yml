@@ -19,14 +19,10 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm test
-      - run: npm run build
-      - run: cp dist/index.html CodeTrace.html
+      - name: Build the website and offline download
+        run: npm run offline
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e -- --workers=2 --timeout=60000
-      - name: Include local Python assets on Pages
-        run: |
-          mkdir dist/runtime
-          cp node_modules/pyodide/{pyodide.js,pyodide.asm.js,pyodide.asm.wasm,python_stdlib.zip,pyodide-lock.json} dist/runtime/
       - uses: actions/upload-pages-artifact@v3
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         with:

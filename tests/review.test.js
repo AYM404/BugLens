@@ -3,7 +3,17 @@ import assert from 'node:assert/strict'
 import { analyze, patchText, explainAttempt } from '../src/diagnostics.js'
 import { sampleDoc, readSources } from '../src/review.jsx'
 
-for (const lang of ['c', 'cpp', 'java', 'py']) {
+for (const lang of [
+  'c',
+  'cpp',
+  'java',
+  'py',
+  'ts',
+  'js',
+  'html',
+  'css',
+  'sql',
+]) {
   test(
     'Editor can open, diagnose and correct the ' + lang + ' example',
     async () => {

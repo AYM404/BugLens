@@ -307,8 +307,11 @@ function noteType(notes = '') {
 export function classify(s) {
   if (s.verdict === 'AC')
     return { type: -1, confidence: 'high', reason: 'Accepted verdict' }
-  let type = noteType(s.notes || '')
-  let reason = 'Matched the submission note'
+  const detected = Number.isInteger(s.detectedType) && types[s.detectedType]
+  let type = detected ? s.detectedType : noteType(s.notes || '')
+  let reason = detected
+    ? 'Suggested by Code review'
+    : 'Matched the submission note'
   if (type < 0 && s.source && s.fixed) {
     const match = diffSignal(
       s.source,
@@ -592,6 +595,7 @@ export const fields = [
   'difficulty',
   'notes',
   'override',
+  'detected_type',
   'source',
   'fixed',
   'problem_id',
@@ -613,6 +617,7 @@ export function csv(rows) {
   return Papa.unparse(
     rows.map((x) => ({
       ...x,
+      detected_type: x.detectedType,
       rating_before: x.oldRating,
       rating_after: x.newRating,
       problem_id: x.problemId,
@@ -770,6 +775,7 @@ function normalizeSubmission(row, rounds, index) {
   const difficulty = row.difficulty ?? row.rating ?? obj?.rating
   return {
     ...row,
+    detected_type: row.detected_type ?? row.detectedType,
     date,
     problem,
     contest,
@@ -848,6 +854,11 @@ export function parseHistory(str, json) {
     )
     const minute = num('minute'),
       duration = num('duration')
+    if (num('detected_type') != null)
+      check(
+        Number.isInteger(num('detected_type')) && types[num('detected_type')],
+        'detected_type',
+      )
     if (num('override') != null)
       check(
         Number.isInteger(num('override')) && types[num('override')],
@@ -905,6 +916,7 @@ export function parseHistory(str, json) {
       source: String(row.source || ''),
       fixed: String(row.fixed || ''),
       override: num('override'),
+      detectedType: num('detected_type'),
       tags: row.tags,
       language: String(row.language ?? ''),
       submissionId: String(row.submissionId ?? ''),

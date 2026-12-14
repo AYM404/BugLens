@@ -1,3 +1,11 @@
+import { logSuggestion } from './log-suggestion'
+import { Console } from './console'
+import { runtimes } from './runtimes'
+import { sourceExtensions, sourceLanguage } from './diagnostics'
+import { javascript } from '@codemirror/lang-javascript'
+import { html } from '@codemirror/lang-html'
+import { css } from '@codemirror/lang-css'
+import { sql, SQLite } from '@codemirror/lang-sql'
 import { Finder } from './finder'
 import React, { useEffect, useRef, useState, useMemo } from 'react'
 import { EditorState } from '@codemirror/state'
@@ -40,11 +48,18 @@ import {
   FileText,
   MessageSquareText,
   ScanLine,
+  Play,
 } from 'lucide-react'
 import { analyze, languages, patchText, maxLength } from './diagnostics'
 import { Menu } from './charts'
 
 const examples = {
+  js: 'const values = [3, 9, 4, 7]\nconsole.log("Last value:" values[values.length - 1])',
+  ts: 'const scores: number[] = [12, 24 36]\nconsole.log(scores.reduce((a, b) => a + b, 0))',
+  html: '<main>\n  <h1>Score board</h2>\n  <p>Three tasks solved.</p>\n</main>',
+  css: '.score {\n  color #6b91ff;\n  font-size: 18px;\n}',
+  sql: 'CREATE TABLE scores (points INTEGER);\nINSERT INTO scores VALUES (12), (24), (36);\nSELECT SUM(points) AS total, FROM scores;',
+
   cpp: `#include <iostream>
 using namespace std;
 
@@ -100,9 +115,12 @@ export function sampleDoc(lang = 'cpp') {
 export async function readSources(files) {
   const result = []
   for (const f of files) {
-    const lang = f.name.split('.').pop().toLowerCase()
+    const lang = sourceLanguage(f.name)
     if (!Object.hasOwn(languages, lang))
-      throw Error('Choose a .c, .cpp, .java or .py file.')
+      throw Error(
+        'Choose a source file with one of these extensions: ' +
+          sourceExtensions,
+      )
     if (f.size > maxLength * 4)
       throw Error(
         f.name + ' is too large. Use up to 120,000 characters per file.',
@@ -117,7 +135,17 @@ export async function readSources(files) {
   }
   return result
 }
-const syntax = { cpp, c: cpp, py: python, java }
+const syntax = {
+  cpp,
+  c: cpp,
+  py: python,
+  java,
+  js: javascript,
+  ts: () => javascript({ typescript: true }),
+  html,
+  css,
+  sql: () => sql({ dialect: SQLite }),
+}
 const editorTheme = EditorView.theme({
   '&': {
     height: '100%',
@@ -242,6 +270,14 @@ export default function Review({
     tab.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }, [doc.id])
   const [over, setOver] = useState(false)
+  const [running, setRunning] = useState(false)
+  const [lastRun, saveRun] = useState(null)
+  const result = lastRun?.doc === doc ? lastRun.value : null
+  const show = React.useCallback(
+    (value) => saveRun(value ? { doc, value } : null),
+    [doc],
+  )
+  const failed = result && !['Finished', 'Stopped'].includes(result.status)
   const [plain, setPlain] = useState(true)
   const issues = useMemo(
     () => analyze(doc.text, doc.lang),
@@ -251,8 +287,8 @@ export default function Review({
   const fixes = issues.filter(
     (x) => x.insert !== undefined && x.severity === 'error',
   )
-  const errors = issues.filter((x) => x.severity === 'error').length
-  const warnings = issues.length - errors
+  const warnings = issues.filter((x) => x.severity === 'warning').length
+  const errors = issues.length - warnings + (failed ? 1 : 0)
   const update = (changes) =>
     setDocs((all) =>
       all.map((d) => (d.id === doc.id ? { ...d, ...changes } : d)),
@@ -320,7 +356,9 @@ export default function Review({
           doc.text.split('\n')[x.line - 1] +
           '\n',
       ),
-      'Static review only. Test the program to confirm correctness.',
+      ...(result
+        ? ['Last run', result.status, result.stdout, result.stderr]
+        : ['Static review only. Test the program to confirm correctness.']),
     ].join('\n')
     download(text, doc.name + '-review.txt')
   }
@@ -347,7 +385,7 @@ export default function Review({
           <input
             hidden
             type="file"
-            accept=".py,.c,.cpp,.java"
+            accept={sourceExtensions}
             multiple
             ref={input}
             onChange={(e) => {
@@ -427,6 +465,17 @@ export default function Review({
                 <Download />
                 <span>Download code</span>
               </button>
+              {runtimes[doc.lang] && (
+                <button
+                  className="btn small primary"
+                  aria-label="Run code"
+                  form="program-console"
+                  disabled={!doc.text.trim() || doc.text.length > maxLength}
+                >
+                  <Play />
+                  Run
+                </button>
+              )}
             </div>
           </div>
           <Editor
@@ -442,10 +491,15 @@ export default function Review({
             </span>
             <button
               className="link"
-              disabled={!doc.text.trim()}
-              onClick={() => log(doc)}
+              disabled={running || !doc.text.trim()}
+              onClick={() =>
+                log({
+                  ...doc,
+                  suggestion: logSuggestion(doc.lang, issues, result),
+                })
+              }
             >
-              Log practice
+              Log problem
             </button>
             <button className="link" onClick={() => add([sampleDoc(doc.lang)])}>
               Load example
@@ -496,7 +550,29 @@ export default function Review({
               <CodeXml size={16} /> Error list
             </button>
           </div>
-          <div className="issues" key={doc.id + plain}>
+          <div className="issues" key={doc.id + plain + Boolean(failed)}>
+            {failed && (
+              <article className="error">
+                <h3>{result.status}</h3>
+                <p>
+                  {result.stderr
+                    ?.trim()
+                    .split('\n')
+                    .at(doc.lang === 'py' ? -1 : 0) ||
+                    'Program exited with code ' + result.exitCode}
+                </p>
+                <button
+                  className="link"
+                  onClick={() =>
+                    document
+                      .getElementById('program-console')
+                      ?.scrollIntoView({ block: 'center' })
+                  }
+                >
+                  View console
+                </button>
+              </article>
+            )}
             {context && (
               <article>
                 <h3>Submission history</h3>
@@ -525,11 +601,13 @@ export default function Review({
                 file here. Findings update as you type.
               </div>
             ) : !issues.length ? (
-              context ? null : (
+              context || failed ? null : (
                 <div className="empty">
                   <CheckCircle2 color="var(--success)" />
-                  <h3>No findings</h3>Static checks can miss logic errors. Test
-                  your solution with sample and boundary inputs.
+                  <h3>No findings</h3>Static checks can miss logic errors.{' '}
+                  {runtimes[doc.lang]
+                    ? 'Try sample and boundary inputs in the console.'
+                    : 'Check your work in a browser.'}
                 </div>
               )
             ) : (
@@ -574,11 +652,20 @@ export default function Review({
           </button>
         </section>
       </div>
+      {runtimes[doc.lang] && (
+        <Console
+          key={doc.id + doc.lang}
+          doc={doc}
+          result={result}
+          show={show}
+          setRunning={setRunning}
+          jump={jump}
+        />
+      )}
       {doc.lang === 'py' && <Finder key={doc.id} doc={doc} log={log} />}
       <p className="privacy">
-        Supports .c, .cpp, .java and .py. Static checks never execute your code.
-        Python runs only when you start a comparison. Download edits before
-        refreshing.
+        Local checks never run your code. HTML and CSS use static analysis only.
+        Download edits before refreshing.
       </p>
     </div>
   )

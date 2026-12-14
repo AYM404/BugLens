@@ -1,3 +1,4 @@
+import { sourceExtensions, sourceLanguage, languages } from './diagnostics'
 import React, { useRef, useEffect, useState } from 'react'
 import {
   ArrowLeft,
@@ -116,7 +117,7 @@ export function Import({ replace, profile, add, preset }) {
       }
       if (file) {
         const f = e.currentTarget.elements.file.files[0]
-        if (/\.(cpp|py|c|java)$/i.test(f.name)) {
+        if (sourceLanguage(f.name)) {
           add(await readSources([f]))
           return
         }
@@ -206,15 +207,15 @@ export function Import({ replace, profile, add, preset }) {
             <input
               type="file"
               name="file"
-              accept=".c,.cpp,.py,.java"
+              accept={sourceExtensions}
               multiple
               required
               onChange={() => warn('')}
             />
           </label>
           <p>
-            Review C, C++, Java and Python in the editor. Source files open in
-            their own tabs and keep your contest history intact.
+            Review {Object.values(languages).join(', ')} in the editor. Source
+            files open in their own tabs and keep your contest history intact.
           </p>
           <button
             className="link"
@@ -235,12 +236,10 @@ export function Import({ replace, profile, add, preset }) {
               name="file"
               onChange={(e) => {
                 warn('')
-                setSource(
-                  /\.(cpp|py|c|java)$/i.test(e.target.files[0]?.name || ''),
-                )
+                setSource(sourceLanguage(e.target.files[0]?.name || ''))
               }}
               required
-              accept=".csv,.json,.cpp,.java,.py,.c"
+              accept={'.csv,.json,' + sourceExtensions}
             />
           </label>
           <p>

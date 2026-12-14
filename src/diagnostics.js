@@ -2,23 +2,72 @@ import { parser as cpp } from '@lezer/cpp'
 import { parser as java } from '@lezer/java'
 import { parser as python } from '@lezer/python'
 
-export const languages = { cpp: 'C++', c: 'C', java: 'Java', py: 'Python' }
+import { webParsers, checkWeb } from './web-checks.js'
+import { checkBounds, streamEdits } from './source-checks.js'
+
+export const languages = {
+  cpp: 'C++',
+  c: 'C',
+  java: 'Java',
+  py: 'Python',
+  js: 'JavaScript',
+  ts: 'TypeScript',
+  html: 'HTML',
+  css: 'CSS',
+  sql: 'SQL',
+}
+export const sourceExtensions = Object.keys(languages)
+  .map((k) => '.' + k)
+  .join(',')
+export function sourceLanguage(name) {
+  const ext = name?.toLowerCase().split('.').at(-1)
+  return name?.includes('.') && Object.hasOwn(languages, ext) ? ext : null
+}
 export function detectLanguage(name = '', source = '') {
-  const s = name.toLowerCase()
+  const s = name.toLowerCase().trim()
+  if (Object.hasOwn(languages, s)) return s
+  if (sourceLanguage(s)) return sourceLanguage(s)
+  if (/typescript/.test(s)) return 'ts'
+  if (/javascript|node\.?js/.test(s)) return 'js'
+  if (/python|pypy/.test(s)) return 'py'
+  if (s.includes('java')) return 'java'
+  if (/^gnu c\d+$/.test(s)) return 'c'
+  if (s.includes('c++')) return 'cpp'
   if (
-    s.includes('python') ||
-    s === 'py' ||
-    /^\s*(?:def |print\(|from \w+ import )/m.test(source)
+    s.includes('sql') ||
+    /^\s*(?:select|insert into|create table|update \w+ set)\b/i.test(source)
   )
-    return 'py'
-  if (s.includes('java') || /System\.out\./.test(source)) return 'java'
-  if (s === 'c' || /^gnu c\d+$/i.test(s)) return 'c'
+    return 'sql'
+  if (/^\s*<(?:!doctype|[a-z][\w-]*[\s>])/i.test(source)) return 'html'
+  if (/^\s*[.#]?[\w-]+\s*{\s*[\w-]+\s*:/.test(source)) return 'css'
+  if (/^\s*(?:interface\s+\w+|(?:const|let|var)\s+\w+\s*:)/m.test(source))
+    return 'ts'
+  if (
+    /^\s*(?:console\.|(?:let|const|var)\s+\w+\s*=|function\s+\w+\()/m.test(
+      source,
+    )
+  )
+    return 'js'
+  if (/^\s*(?:def |print\(|from \w+ import )/m.test(source)) return 'py'
+  if (/System\.out\./.test(source)) return 'java'
+  if (/#include\s*<stdio.h>/.test(source)) return 'c'
   return 'cpp'
 }
 const parsers = { cpp, c: cpp, py: python, java }
 const pairs = { '(': ')', '[': ']', '{': '}' }
 export const maxLength = 120000
-export function analyze(doc, lang = 'cpp') {
+function unclosedQuote(row, py) {
+  let q
+  for (let i = 0; i < row.length; i++) {
+    if (q) {
+      if (row[i] === '\\') i++
+      else if (row[i] === q) q = undefined
+    } else if (py ? row[i] === '#' : row.startsWith('//', i)) break
+    else if (row[i] === '"' || row[i] === "'") q = row[i]
+  }
+  return q
+}
+export function analyze(doc, lang = 'cpp', streams = true) {
   if (!doc.trim()) return []
   if (doc.length > maxLength)
     return [
@@ -51,7 +100,42 @@ export function analyze(doc, lang = 'cpp') {
     }
     return l
   }
-  const tree = (parsers[lang] || cpp).parse(doc)
+  // Stream errors can corrupt the parser's string and bracket recovery.
+  // Reparse once with operators in place and map the remaining offsets back.
+  if (lang === 'cpp' && streams) {
+    const edits = streamEdits(doc)
+    if (edits.length) {
+      for (const e of edits) {
+        const i = lineAt(e.from)
+        e.line = i + 1
+        e.column = e.from - starts[i] + 1
+        e.message =
+          'On line ' +
+          e.line +
+          ', use ' +
+          e.op +
+          ' between the stream and the next value.'
+      }
+      const original = (pos) => {
+        for (const e of edits) {
+          if (pos <= e.from) break
+          pos = Math.max(e.from, pos - e.insert.length + e.to - e.from)
+        }
+        return pos
+      }
+      const rest = analyze(patchText(doc, edits), lang, false).map((x) => {
+        const from = original(x.from)
+        return {
+          ...x,
+          from,
+          to: original(x.to),
+          column: from - starts[x.line - 1] + 1,
+        }
+      })
+      return [...edits, ...rest].sort((a, b) => a.from - b.from).slice(0, 100)
+    }
+  }
+  const tree = (webParsers[lang] || parsers[lang] || cpp).parse(doc)
   const unexpected = [],
     issues = [],
     syntaxLines = new Set(),
@@ -70,7 +154,7 @@ export function analyze(doc, lang = 'cpp') {
         return
       }
       if (
-        /Comment|^(?:String|StringLiteral|CharacterLiteral|CharLiteral|RawString|SystemLibString)$/.test(
+        /Comment|^(?:String|RegExp|TemplateString|AttributeValue|QuotedIdentifier|StringLiteral|CharacterLiteral|CharLiteral|RawString|SystemLibString)$/.test(
           n.name,
         )
       ) {
@@ -99,6 +183,12 @@ export function analyze(doc, lang = 'cpp') {
       severity,
     })
   }
+  if (webParsers[lang]) {
+    checkWeb({ doc, lang, tree, mask, unexpected, add, lineAt })
+    if (lang === 'js' || lang === 'ts') checkBounds(mask, lang, add)
+    return issues.sort((a, b) => a.from - b.from)
+  }
+  checkBounds(mask, lang, add)
   const stack = []
   for (let pos = 0; pos < mask.length; pos++) {
     if (skip.has(pos) && skip.get(pos) > pos) {
@@ -163,7 +253,7 @@ export function analyze(doc, lang = 'cpp') {
   for (const { from } of stringErrors) {
     const i = lineAt(from),
       row = rows[i],
-      q = row.match(/["']/)?.[0]
+      q = unclosedQuote(row, py)
     if (!q) continue
     let end = starts[i] + row.trimEnd().replace(/[);}\s]+$/, '').length
     add(
@@ -222,11 +312,13 @@ export function analyze(doc, lang = 'cpp') {
       )
       if (access.test(body))
         add(
-          m.index,
-          m.index + m[0].indexOf(':'),
+          extra
+            ? m.index + m[0].slice(0, m[0].indexOf(extra)).trimEnd().length
+            : m.index + m[0].lastIndexOf(')', m[0].indexOf(':')),
+          m.index + m[0].lastIndexOf(')', m[0].indexOf(':')),
           'Index out of range',
           'Line {line} reaches the sequence length. Stop one step earlier or check the index.',
-          undefined,
+          extra ? '' : ' - 1',
           'warning',
         )
     }
@@ -347,9 +439,29 @@ export function analyze(doc, lang = 'cpp') {
     const code = lines[i].trimEnd(),
       base = starts[i],
       end = base + code.length
-    if (!code.trim() || issues.length >= 100) continue
+    if (
+      !code.trim() ||
+      issues.length >= 100 ||
+      issues.some((x) => x.line === i + 1 && x.title === 'Unclosed string')
+    )
+      continue
     const first = code.search(/\S/)
     const next = lines[i + 1]?.trim() || ''
+    if (lang === 'cpp' && syntaxLines.has(i)) {
+      for (const m of code.matchAll(
+        /\b(?:cout|cerr|clog|cin)\s*(?:<<|>>)[^;{}]*?(?=\s*(?:}|\breturn\b))/g,
+      )) {
+        const p = base + m.index + m[0].trimEnd().length
+        if (!/[<>]$/.test(m[0].trimEnd()))
+          add(
+            p,
+            p,
+            'Missing semicolon',
+            'End the stream statement on line {line} with ;.',
+            ';',
+          )
+      }
+    }
     if (!py && syntaxLines.has(i)) {
       for (const part of code.matchAll(
         /(?:\b(?:return\s+[^;{}]+|(?:int|double|long|float|char|auto|String)\s+\w+\s*=\s*[^;{}]+)|[.\w:]+\([^;{}]*?\))(?=\s*(?:\}|\breturn\b))/g,
@@ -505,6 +617,7 @@ export function analyze(doc, lang = 'cpp') {
       /(?:\b(?:printf|scanf|fprintf|fscanf|print|println|input)\s*\()\s*~+\s+(?=[a-zA-Z_0-9&~])/g,
     )) {
       const p = base + match.index + match[0].trimEnd().length
+      if (lang === 'java') continue
       const following = code.slice(p - base).trimStart()
       if (
         !following.startsWith('~') &&
@@ -552,6 +665,22 @@ export function analyze(doc, lang = 'cpp') {
       /[\w~\])][ \t]+$/.test(left) &&
       /^[\w~]/.test(right)
     ) {
+      if (
+        lang === 'java' &&
+        /\bSystem\.(?:out|err)\.print(?:ln)?\([^()]*$/.test(left)
+      ) {
+        if (/~\s+$/.test(left) || right.startsWith('~')) {
+          const start = from - (left.length - left.trimEnd().length)
+          add(
+            start,
+            from,
+            'Missing +',
+            'Join the text and value on line {line} with +.',
+            ' + ',
+          )
+        }
+        continue
+      }
       const p = from - (left.length - left.trimEnd().length)
       add(
         p,
@@ -598,7 +727,8 @@ export function analyze(doc, lang = 'cpp') {
 export function patchText(doc, issues) {
   let boundary = doc.length + 1
   for (const x of [...issues].sort((a, b) => b.from - a.from)) {
-    if (x.insert === undefined || x.to >= boundary) continue
+    if (x.insert === undefined || x.to > boundary || x.from === boundary)
+      continue
     doc = doc.slice(0, x.from) + x.insert + doc.slice(x.to)
     boundary = x.from
   }
