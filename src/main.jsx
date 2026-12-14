@@ -79,6 +79,13 @@ function Workspace({ session }) {
     [stack, setStack] = useState([]),
     [nav, setNav] = useState(false),
     [toast, tell] = useState('')
+  const pendingSave = useRef(null)
+  function saveWithConfirmation(next, message) {
+    // A reload is safe only after IndexedDB commits both the profile and active key.
+    if (store && !next.sample) pendingSave.current = { next, message }
+    else tell(message + (next.sample ? ' · Preview only' : ' · This tab only'))
+    setProject(next)
+  }
   const [collapsed, collapse] = useState(false)
   const [mobile, setMobile] = useState(() => window.innerWidth <= 970)
   const rail = useRef(null)
@@ -198,11 +205,13 @@ function Workspace({ session }) {
       add([doc])
     },
     update: (id, updates) => {
-      setProject({
-        ...project,
-        data: data.map((r) => (r.id === id ? { ...r, ...updates } : r)),
-      })
-      tell('Review saved. Analysis updated.')
+      saveWithConfirmation(
+        {
+          ...project,
+          data: data.map((r) => (r.id === id ? { ...r, ...updates } : r)),
+        },
+        'Review saved. Analysis updated.',
+      )
     },
   }
   useEffect(() => {
@@ -212,7 +221,13 @@ function Workspace({ session }) {
     if (!store || project.sample) return
     store
       .storeProject(project)
-      .then(() => store.listProfiles())
+      .then(() => {
+        if (pendingSave.current?.next === project) {
+          tell(pendingSave.current.message)
+          pendingSave.current = null
+        }
+        return store.listProfiles()
+      })
       .then(setProfiles)
       .catch(() =>
         warnStorage(
@@ -228,10 +243,10 @@ function Workspace({ session }) {
   function replace(incoming) {
     const next = mergeHistory(project, incoming)
     const count = next.data.length - project.data.length
-    setProject(next)
     setRange(0)
     go(0)
-    tell(
+    saveWithConfirmation(
+      next,
       count
         ? count + (count === 1 ? ' submission added' : ' submissions added')
         : 'Already imported. No duplicate attempts added.',
