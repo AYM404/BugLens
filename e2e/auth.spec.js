@@ -189,7 +189,7 @@ test('Password, consent, throttling, user display, no password storage and sign-
   expect(JSON.parse(contents).profiles).toEqual([])
   await btn(d, 'Return to workspace').click()
   expect(await page.evaluate(() => Object.keys(localStorage))).toEqual([
-    'codetrace:email',
+    'buglens:email',
   ])
   await btn(page, 'Account').click()
   await btn(d, 'Sign out').click()

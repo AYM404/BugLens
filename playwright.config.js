@@ -3,7 +3,7 @@ export default defineConfig({
   testDir: 'e2e',
   use: {
     baseURL: 'http://127.0.0.1:3000',
-    channel: process.env.CT_BROWSER || undefined,
+    channel: process.env.BUGLENS_BROWSER || undefined,
   },
   webServer: {
     reuseExistingServer: true,

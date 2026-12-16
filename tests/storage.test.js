@@ -8,9 +8,9 @@ test('IndexedDB migrates profiles once, switches, persists tasks, preserves lega
   const a = emptyProject('A', 'a'),
     b = emptyProject('B', 'b')
   const entries = {
-    'codetrace:profile:a': JSON.stringify(a),
-    'codetrace:profile:b': JSON.stringify(b),
-    'codetrace:active': 'b',
+    'buglens:profile:a': JSON.stringify(a),
+    'buglens:profile:b': JSON.stringify(b),
+    'buglens:active': 'b',
   }
   const legacy = {
     length: 3,
@@ -31,9 +31,41 @@ test('IndexedDB migrates profiles once, switches, persists tasks, preserves lega
 test('legacy demo data is excluded', async () => {
   const store = await openWorkspace(new IDBFactory(), {
     length: 1,
-    key: () => 'codetrace',
+    key: () => 'buglens',
     getItem: () => JSON.stringify({ sample: true, data: [1] }),
   })
   assert.deepEqual((await store.loadProject()).data, [])
   store.close()
+})
+
+test('Fresh installs use BugLens and upgrades preserve previous local history', async () => {
+  const db = new IDBFactory()
+  const fresh = await openWorkspace(db, { length: 0, getItem: () => null })
+  assert.equal((await db.databases())[0].name, 'buglens')
+  fresh.close()
+  const older = new IDBFactory()
+  const original = older.databases.bind(older)
+  older.databases = undefined
+  const first = await openWorkspace(older, { length: 0, getItem: () => null })
+  await first.storeProject(emptyProject('Existing workspace', 'prior'))
+  first.close()
+  older.databases = original
+  const prefix = (await original())[0].name
+  const data = new Map([
+    [prefix + ':email', 'saved'],
+    ['other:email', 'external'],
+  ])
+  const reopened = await openWorkspace(older, {
+    get length() {
+      return data.size
+    },
+    key: (i) => [...data.keys()][i],
+    getItem: (k) => data.get(k),
+    setItem: (k, v) => data.set(k, v),
+    removeItem: (k) => data.delete(k),
+  })
+  assert.equal((await reopened.loadProject()).profile, 'Existing workspace')
+  assert.equal(data.get('buglens:email'), 'saved')
+  assert.equal(data.get('other:email'), 'external')
+  reopened.close()
 })

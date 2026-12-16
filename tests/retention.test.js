@@ -5,9 +5,9 @@ import { openWorkspace } from '../src/storage.js'
 import { emptyProject } from '../src/workspace.js'
 function local() {
   const map = new Map([
-    ['codetrace:profile:test', JSON.stringify(emptyProject('A', 'test'))],
+    ['buglens:profile:test', JSON.stringify(emptyProject('A', 'test'))],
     ['other', 'keep'],
-    ['codetrace:catalog', '{}'],
+    ['buglens:catalog', '{}'],
   ])
   return {
     get length() {

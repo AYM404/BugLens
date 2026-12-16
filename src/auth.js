@@ -65,7 +65,7 @@ export function workspaceUrl() {
       )
   }
 }
-const emailKey = 'codetrace:email'
+const emailKey = 'buglens:email'
 export function rememberEmail(email) {
   try {
     if (email)

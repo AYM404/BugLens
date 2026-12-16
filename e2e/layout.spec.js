@@ -18,7 +18,7 @@ for (const colorScheme of ['dark', 'light']) {
           topic: 'Graphs',
           contest: '',
         }))
-        localStorage.setItem('codetrace', JSON.stringify({ profile, data }))
+        localStorage.setItem('buglens', JSON.stringify({ profile, data }))
       })
       await page.goto('/')
       await expect(page.locator('.metricvalue').first()).toHaveText('10000')

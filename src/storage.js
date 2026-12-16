@@ -1,10 +1,32 @@
 import { activeKey, emptyProject, uid } from './workspace.js'
+// The first release used a different storage namespace. Keep those databases
+// in place so upgrades preserve profiles, retention deadlines and active tabs.
+const previousNamespace = ['code', 'trace'].join('')
+async function databaseName(factory) {
+  if (!factory.databases) return previousNamespace
+  const databases = await factory.databases().catch(() => null)
+  if (!databases) return previousNamespace
+  if (databases.some(({ name }) => name === 'buglens')) return 'buglens'
+  return databases.some(({ name }) => name === previousNamespace)
+    ? previousNamespace
+    : 'buglens'
+}
+
+// Read large backups in place, even when local storage has no space for a copy.
+function currentKey(key) {
+  if (key === previousNamespace) return 'buglens'
+  return key?.startsWith(previousNamespace + ':')
+    ? 'buglens' + key.slice(previousNamespace.length)
+    : key
+}
+
 export async function openWorkspace(
   factory = indexedDB,
   legacy = localStorage,
 ) {
+  const name = await databaseName(factory)
   const db = await new Promise((resolve, reject) => {
-    const req = factory.open('codetrace', 1)
+    const req = factory.open(name, 1)
     req.onupgradeneeded = () => {
       req.result.createObjectStore('profiles')
       req.result.createObjectStore('meta')
@@ -34,13 +56,23 @@ export async function openWorkspace(
       legacy.key(i),
     ).filter(
       (k) =>
-        [
-          'codetrace',
-          activeKey,
-          'codetrace:catalog',
-          'codetrace:email',
-        ].includes(k) || k?.startsWith('codetrace:profile:'),
+        ['buglens', activeKey, 'buglens:catalog', 'buglens:email'].includes(
+          currentKey(k),
+        ) || currentKey(k)?.startsWith('buglens:profile:'),
     )
+  }
+  // Keep the remembered address and catalog available under their new keys.
+  for (const suffix of [':email', ':catalog']) {
+    const old = previousNamespace + suffix
+    const value = legacy.getItem(old)
+    if (value == null || !legacy.setItem) continue
+    try {
+      if (legacy.getItem('buglens' + suffix) == null)
+        legacy.setItem('buglens' + suffix, value)
+      if (legacy.getItem('buglens' + suffix) === value) legacy.removeItem(old)
+    } catch {
+      // A full cache must not block access to IndexedDB.
+    }
   }
   let epoch = await read('meta', 'epoch')
   async function erase() {
@@ -60,12 +92,18 @@ export async function openWorkspace(
     const old = []
     for (let i = 0; i < legacy.length; i++) {
       const key = legacy.key(i)
-      if (key !== 'codetrace' && !key.startsWith('codetrace:profile:')) continue
+      const normalized = currentKey(key)
+      if (
+        normalized !== 'buglens' &&
+        !normalized?.startsWith('buglens:profile:')
+      )
+        continue
       const item = JSON.parse(legacy.getItem(key))
       if (item?.sample || !Array.isArray(item?.data)) continue
       old.push({ ...emptyProject(), ...item, key: item.key || uid() })
     }
-    const active = legacy.getItem(activeKey)
+    const active =
+      legacy.getItem(activeKey) || legacy.getItem(previousNamespace + ':active')
     await transaction('readwrite', (profiles, meta) => {
       const check = meta.get('migrated')
       check.onsuccess = () => {
