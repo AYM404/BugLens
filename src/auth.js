@@ -17,7 +17,7 @@ function script(src, integrity) {
   })
 }
 
-// Only load the web scripts when someone opens the account dialog.
+// Guest startup skips these scripts unless a saved account needs restoring.
 export async function prepareAuth() {
   const { sdk, auth } = document.getElementById('root').dataset
   if (!auth || location.protocol === 'file:') return Boolean(config)
@@ -131,7 +131,115 @@ export async function authClient(signal) {
     },
   })
 }
+// Password, email and recovery sessions stay in the isolated in-memory client.
+// Only the completed sign-in can save a session for this tab.
+const tabKey = 'buglens:account:' + new URL('.', location.href).pathname
+
+export function forgetAccount() {
+  try {
+    sessionStorage.removeItem(tabKey)
+  } catch {
+    // Storage can be disabled. The in-memory session still works.
+  }
+}
+
+export function accountFromSession(client, session) {
+  const user = session?.user
+  if (!user?.id || !user.email || !(session.expires_at * 1000 > Date.now()))
+    throw Error('Missing or expired account')
+  const name = user.user_metadata?.display_name
+  const expires = session.expires_at * 1000
+  try {
+    sessionStorage.setItem(
+      tabKey,
+      JSON.stringify({
+        project: config.url,
+        access_token: session.access_token,
+        refresh_token: session.refresh_token,
+        expires,
+      }),
+    )
+  } catch {
+    forgetAccount()
+  }
+  return {
+    client,
+    id: user.id,
+    email: user.email,
+    displayName: typeof name === 'string' ? name.trim().slice(0, 40) : '',
+    expires,
+  }
+}
+
+export async function restoreAccount() {
+  let client
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(tabKey))
+    if (!saved) return null
+    if (
+      !(saved.expires > Date.now()) ||
+      !navigator.onLine ||
+      !(await prepareAuth()) ||
+      saved.project !== config.url
+    )
+      throw Error('Session unavailable')
+    client = await authClient(new AbortController().signal)
+    // Supabase validates the token and fetches the current user on restoration.
+    const { error } = await client.setSession({
+      access_token: saved.access_token,
+      refresh_token: saved.refresh_token,
+    })
+    if (error) throw error
+    const session = await verifiedSession(client)
+    return accountFromSession(client, session)
+  } catch {
+    forgetAccount()
+    await client?.dispose()
+    return null
+  }
+}
+
+export function watchAccount(account, update) {
+  const { client, id } = account
+  let active = true
+  let timer
+  function clear() {
+    if (!active) return
+    stop()
+    forgetAccount()
+    update(null)
+    void client.dispose()
+  }
+  // Supabase holds its auth lock during callbacks. Recheck MFA after release.
+  const {
+    data: { subscription },
+  } = client.onAuthStateChange((event, session) => {
+    if (!active || event === 'INITIAL_SESSION') return
+    if (!session || session.user?.id !== id || event === 'PASSWORD_RECOVERY') {
+      clear()
+      return
+    }
+    clearTimeout(timer)
+    timer = setTimeout(async () => {
+      try {
+        const current = await verifiedSession(client)
+        if (current.user.id !== id) throw Error('Account changed')
+        if (active) update(accountFromSession(client, current))
+      } catch {
+        clear()
+      }
+    }, 0)
+  })
+  function stop() {
+    active = false
+    clearTimeout(timer)
+    subscription.unsubscribe()
+  }
+  return stop
+}
+
 export async function endSession(client) {
+  forgetAccount()
   let revoked = false
   try {
     if (navigator.onLine)
@@ -196,11 +304,17 @@ export async function authenticator(api) {
 export async function verifyAuthenticator(api, factorId, code) {
   const result = await api.mfa.challengeAndVerify({ factorId, code })
   if (result.error) throw result.error
+  const session = await verifiedSession(api)
+  return { data: { user: session.user, session } }
+}
+
+async function verifiedSession(api) {
+  const { data, error } = await api.getSession()
+  if (error || !data.session) throw error || Error('Missing session')
   const level = await api.mfa.getAuthenticatorAssuranceLevel()
   if (level.error || level.data?.currentLevel !== 'aal2')
     throw Error('MFA required')
-  const { data, error } = await api.getSession()
-  return { data: { user: data.session?.user, session: data.session }, error }
+  return data.session
 }
 
 export function authMessage(error, action) {

@@ -193,6 +193,7 @@ kbd {
   color: var(--bright);
 }
 .accounttitle {
+  white-space: nowrap;
   min-width: 0;
   flex: 1;
   overflow: hidden;
@@ -202,6 +203,9 @@ kbd {
   font-weight: 550;
 }
 .accounttitle small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
   margin-top: 3px;
 }
 .railprofile:focus-visible {

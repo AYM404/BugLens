@@ -36,7 +36,7 @@ See the [Brevo setup and email code templates](./docs/email-otp.md) for signup, 
 4. Configure [custom SMTP](https://supabase.com/docs/guides/auth/auth-smtp) with a verified sender for delivery beyond the Supabase project team. Check sender DNS and delivery with an authorized test inbox. See [email templates](https://supabase.com/docs/guides/auth/auth-email-templates).
 5. Under Authentication → URL Configuration, set Site URL to the exact published project URL, including its path and trailing slash. Put that same URL in Redirect URLs. Add only the exact localhost addresses needed for development. Update these values after a rename or domain change.
 
-The web app loads the integrity-checked Supabase v2 SDK from jsDelivr when the account dialog opens, then the local configuration script. The bundled SDK provides a fallback. Refresh the integrity digest in `src/auth.js` when upgrading the reviewed CDN release. Guest startup does not load the remote SDK.
+The web app loads the integrity-checked Supabase v2 SDK from jsDelivr when the account dialog opens or a saved session is restored, then the local configuration script. The bundled SDK provides a fallback. Refresh the integrity digest in `src/auth.js` when upgrading the reviewed CDN release. Guest startup does not load the remote SDK.
 
 ### Verification and permissions
 
@@ -44,7 +44,7 @@ Sign up with a nickname, email and password. Confirm the email code, scan the pr
 
 An email code alone does not establish native MFA. BugLens ends the initial password session and uses Supabase's authenticator challenge. The app checks for `aal2` before showing an account. Supabase can issue lower-assurance tokens before this step. Never rely on client controls alone. No application tables are required. For any future exposed table, enable Row Level Security, restrict grants, and require both verified ownership and `aal2` in database policies. Never authorize by display name. See [Supabase MFA](https://supabase.com/docs/guides/auth/auth-mfa) and [Row Level Security](https://supabase.com/docs/guides/database/postgres/row-level-security).
 
-Sessions are kept in memory. Remember me stores an email locally for up to 30 days. Signing out clears that preference. The app does not save passwords, verification codes or authenticator setup keys. A checkbox cannot establish verified parental consent. Restrict student enrollment until the operator has verified the required permissions, retention rules and account request process.
+After MFA, BugLens saves session tokens in tab-scoped session storage. Reloading checks the session with Supabase and reads the current user and display name. Sign-out and expiry clear the saved session. An offline reload falls back to guest mode. History remains local and shared by users of this browser profile. Remember me stores an email locally for up to 30 days. Signing out clears that preference. The app does not save passwords, verification codes or authenticator setup keys. A checkbox cannot establish verified parental consent. Restrict student enrollment until the operator has verified the required permissions, retention rules and account request process.
 
 ## Verify and publish
 

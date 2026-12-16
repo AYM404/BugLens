@@ -21,7 +21,14 @@ import './mono.css'
 import './guest.css'
 import './access.css'
 import './motion.css'
-import { endSession, rememberEmail, savedEmail } from './auth'
+import {
+  endSession,
+  forgetAccount,
+  rememberEmail,
+  restoreAccount,
+  savedEmail,
+  watchAccount,
+} from './auth'
 import { Access } from './access'
 import { CookieNotice, Privacy, Policy } from './privacy'
 import { Start, LogAttempt, Profiles } from './start'
@@ -59,13 +66,16 @@ const rangeOptions = [
 export default function App() {
   const [session, set] = useState(null)
   useEffect(() => {
-    openWorkspace()
+    const workspace = openWorkspace()
       .then(async (store) => {
         const project = await store.loadProject()
         if (!project) throw Error('Missing profile')
-        set({ store, project })
+        return { store, project }
       })
-      .catch(() => set({ project: emptyProject(), store: null }))
+      .catch(() => ({ project: emptyProject(), store: null }))
+    Promise.all([workspace, restoreAccount()]).then(([local, account]) =>
+      set({ ...local, account }),
+    )
   }, [])
   return session ? (
     <Workspace session={session} />
@@ -82,15 +92,18 @@ function Workspace({ session }) {
       ? ''
       : 'Storage unavailable. Only this tab will retain changes. Export before closing.',
   )
-  const [account, setAccount] = useState(null)
+  const [account, setAccount] = useState(session.account)
   useEffect(() => {
     savedEmail()
   }, [])
   useEffect(() => {
     if (!account) return
+    const unsubscribe = watchAccount(account, setAccount)
     const expire = () => {
       if (Date.now() >= account.expires) {
-        account.client.dispose()
+        unsubscribe()
+        forgetAccount()
+        void account.client.dispose()
         setAccount(null)
         tell('Session ended. You can continue as a guest.')
       }
@@ -101,6 +114,7 @@ function Workspace({ session }) {
     )
     document.addEventListener('visibilitychange', expire)
     return () => {
+      unsubscribe()
       clearTimeout(timer)
       document.removeEventListener('visibilitychange', expire)
     }
@@ -108,6 +122,8 @@ function Workspace({ session }) {
   async function signOut() {
     setAccount(null)
     rememberEmail('')
+    setNav(false)
+    setStack([{ kind: 'access' }])
     const revoked = await endSession(account.client)
     tell(
       revoked
@@ -134,7 +150,9 @@ function Workspace({ session }) {
     [range, setRange] = useState(0)
   const [page, setPage] = useState(0),
     [stack, setStack] = useState(() =>
-      location.hash === '#sign-in' ? [{ kind: 'access' }] : [],
+      location.hash === '#sign-in' && !session.account
+        ? [{ kind: 'access' }]
+        : [],
     ),
     [nav, setNav] = useState(false),
     [toast, tell] = useState('')
@@ -166,6 +184,7 @@ function Workspace({ session }) {
   const [docs, setDocs] = useState(() => [makeDocument()])
   const [active, select] = useState(docs[0].id)
   const { data, profile, tasks = {} } = project
+  const identity = account?.displayName || account?.email || profile
   const history = useMemo(() => prepare(data), [data])
   const recentFailure = history.findLast(
     (r) => !r.ok && !r.notes && !r.source && r.override == null,
@@ -248,7 +267,9 @@ function Workspace({ session }) {
     history,
     sample: project.sample,
     trySample: () => preview(demo(), 'Sample data'),
-    profile,
+    // Keep contact details out of printable practice reports.
+    profile: account ? 'Practice history' : profile,
+    signedIn: !!account,
     rows,
     prevRows,
     start,
@@ -354,7 +375,7 @@ function Workspace({ session }) {
     import: 'Import data',
     edit: 'Submission review',
     type: types[m?.type]?.name,
-    reset: 'Clear this profile?',
+    reset: 'Clear local progress?',
     log: m?.doc?.suggestion ? 'Log problem' : 'Log practice',
     profiles: 'Local profiles',
   }
@@ -362,14 +383,15 @@ function Workspace({ session }) {
   return (
     <div className={'layout ' + (collapsed ? 'mini' : '')}>
       <Sidebar
-        signedIn={!!account}
+        account={account}
+        signOut={signOut}
         rail={rail}
         nav={nav}
         setNav={setNav}
         go={go}
         page={page}
         show={show}
-        profile={profile}
+        profile={identity}
         sample={project.sample}
       />
       {nav && (
@@ -526,7 +548,7 @@ function Workspace({ session }) {
                     onClick={() => show({ kind: 'info' })}
                   >
                     <Database size={14} />
-                    {profile} · {counted(rows.length, 'submission')}
+                    {identity} · {counted(rows.length, 'submission')}
                   </button>
                   <span>
                     {fmt(start, true)} – {fmt(end, true)}
@@ -572,7 +594,11 @@ function Workspace({ session }) {
           ) : m.kind === 'policy' ? (
             <Policy name={m.name} />
           ) : m.kind === 'import' ? (
-            <Import replace={replace} profile={profile} add={add} />
+            <Import
+              replace={replace}
+              profile={account ? 'this browser' : profile}
+              add={add}
+            />
           ) : m.kind === 'profiles' ? (
             <Profiles
               project={project}
@@ -647,9 +673,12 @@ function Workspace({ session }) {
           ) : m.kind === 'info' ? (
             <div className="stack settings-list">
               <div className="flex">
-                <Avatar profile={profile} />
-                <div>
-                  <h3>{profile}</h3>
+                <Avatar profile={identity} />
+                <div className="account-name">
+                  <h3>{identity}</h3>
+                  {account && (
+                    <p>{account.displayName ? account.email : 'Signed in'}</p>
+                  )}
                   <p>
                     {counted(data.length, 'submission')} ·{' '}
                     {project.sample
@@ -663,24 +692,13 @@ function Workspace({ session }) {
               <p>
                 Your work stays in this browser. Supabase processes your account
                 details when you sign up, sign in or recover a password. No
-                history is synced. Local profiles are shared on this browser.
+                history is synced. Anyone using this browser profile can access
+                its saved work.
               </p>
               {account ? (
-                <>
-                  <p className="account-name">
-                    Signed in as{' '}
-                    <strong>{account.displayName || account.email}</strong>
-                    {account.displayName && (
-                      <>
-                        <br />
-                        {account.email}
-                      </>
-                    )}
-                  </p>
-                  <button className="btn" onClick={signOut}>
-                    Sign out
-                  </button>
-                </>
+                <button className="btn" onClick={signOut}>
+                  Sign out
+                </button>
               ) : (
                 <button
                   className="btn"
@@ -709,13 +727,15 @@ function Workspace({ session }) {
                 <Upload />
                 {project.sample ? 'Exit preview' : 'Import new history'}
               </button>
-              <button
-                className="btn"
-                onClick={() => show({ kind: 'profiles' })}
-              >
-                <Users />
-                New or switch profile
-              </button>
+              {!account && (
+                <button
+                  className="btn"
+                  onClick={() => show({ kind: 'profiles' })}
+                >
+                  <Users />
+                  New or switch profile
+                </button>
+              )}
               <button className="btn" onClick={() => show({ kind: 'reset' })}>
                 <RefreshCw />
                 Clear my progress
@@ -743,8 +763,8 @@ function Workspace({ session }) {
             <div className="stack">
               <p>
                 This removes submissions, notes, goals and open editor files for{' '}
-                {profile} in this browser. Other profiles are unaffected. This
-                cannot be undone.
+                {account ? 'the active workspace' : profile} in this browser.
+                Other profiles are unaffected. This cannot be undone.
               </p>
               <button
                 className="btn primary"
