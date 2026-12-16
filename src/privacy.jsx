@@ -10,20 +10,22 @@ export function Policy({ name }) {
         <>
           <h3>What stays here</h3>
           <p>
-            Guest work stays in this browser. No tracking cookies or
-            advertising. Reloading clears unsaved editor text, inputs and
-            temporary observations. On the web, signing in or restoring a
-            session requests the Supabase library from jsDelivr, which receives
-            ordinary connection details. When you sign up, sign in or reset your
-            password, Supabase Auth processes your email, password or code and
-            connection details for account access and abuse prevention. Supabase
-            stores your display name with your account. You can use a nickname.
-            Keep your authenticator setup key private. Practice history is never
-            synced. After verification, this tab stores session tokens to
-            restore your account on reload. Sign out before leaving a shared
-            device. Signing out or reaching session expiry clears the saved
-            session. Remember me optionally stores the email for 30 days,
-            cleared on sign-out or at the first launch after expiry.
+            Guest work stays in this browser. Looking up a public handle sends
+            it to Codeforces through the BugLens API or directly if unavailable.
+            No tracking cookies or advertising. Reloading clears unsaved editor
+            text, inputs and temporary observations. On the web, signing in or
+            restoring a session requests the Supabase library from jsDelivr,
+            which receives ordinary connection details. When you sign up, sign
+            in or reset your password, Supabase Auth processes your email,
+            password or code and connection details for account access and abuse
+            prevention. Supabase stores your display name with your account. You
+            can use a nickname. Keep your authenticator setup key private.
+            Practice history is never synced. After verification, this tab
+            stores session tokens to restore your account on reload. Sign out
+            before leaving a shared device. Signing out or reaching session
+            expiry clears the saved session. Remember me optionally stores the
+            email for 30 days, cleared on sign-out or at the first launch after
+            expiry.
           </p>
           <h3>Saved work</h3>
           <p>
@@ -102,7 +104,10 @@ export function CookieNotice({ open }) {
   )
 }
 
-export function Privacy({ account, store, show, leave }) {
+export function Privacy({ account, store, show, leave, restored }) {
+  const [backup, setBackup] = useState(null)
+  const [result, setResult] = useState('')
+  const [retention, setRetention] = useState(false)
   const [error, warn] = useState('')
   const [until, setUntil] = useState(store?.expires)
   const [days, choose] = useState('')
@@ -196,6 +201,69 @@ export function Privacy({ account, store, show, leave }) {
           >
             Download all saved data
           </button>
+          <label>
+            Restore BugLens backup
+            <input
+              type="file"
+              accept=".json,application/json"
+              disabled={busy}
+              onChange={(event) => {
+                setBackup(event.target.files[0])
+                setResult('')
+                warn('')
+              }}
+            />
+          </label>
+          {backup && (
+            <>
+              <p>
+                Use your own BugLens-data.json. Existing profiles stay intact.
+                Changed copies are added separately. Account sessions and
+                unsaved editor tabs stay on the original site.
+              </p>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={retention}
+                  onChange={(e) => setRetention(e.target.checked)}
+                />{' '}
+                Copy a future automatic deletion date only into an empty
+                workspace
+              </label>
+              <button
+                className="btn"
+                disabled={busy}
+                onClick={() =>
+                  act(async () => {
+                    setResult('')
+                    try {
+                      if (backup.size > 128 * 1024 * 1024) throw Error()
+                      const { added, activate } = await store.restore(
+                        JSON.parse(await backup.text()),
+                        retention,
+                      )
+                      setUntil(store.expires)
+                      setResult(
+                        added
+                          ? 'Profiles added: ' +
+                              added +
+                              '. Open Settings to switch profiles.'
+                          : 'No new profiles to restore.',
+                      )
+                      await restored(activate)
+                    } catch {
+                      warn(
+                        'Could not restore. Check the backup format, available space and 128 MB limit. Keep the original file.',
+                      )
+                    }
+                  })
+                }
+              >
+                Restore saved profiles
+              </button>
+            </>
+          )}
+          {result && <p role="status">{result}</p>}
           <div>
             <h3>Automatic deletion</h3>
             <p role="status">

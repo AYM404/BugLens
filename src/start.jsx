@@ -56,8 +56,7 @@ export function Start({ ctx, page }) {
           <div className="preview-options">
             <button
               className="link"
-              onClick={() => ctx.show({ kind: 'import' })}
-              title="Handle lookup is offline. Import a saved history file."
+              onClick={() => ctx.show({ kind: 'import', handle: true })}
             >
               Try a public handle <ArrowUpRight />
             </button>

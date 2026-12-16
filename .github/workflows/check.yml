@@ -21,6 +21,7 @@ jobs:
       - run: npm test
       - name: Build the website and offline download
         env:
+          BUGLENS_BASE_PATH: /BugLens/
           VITE_SUPABASE_URL: https://unpodhetajwwnnybgaay.supabase.co
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
         run: npm run offline

@@ -3,14 +3,16 @@
 <p align="center">Review code, run test cases, and spot recurring mistakes in your programming practice.</p>
 
 <p align="center">
-  <a href="https://aym404.github.io/BugLens/"><strong>Open BugLens</strong></a>
+  <a href="https://buglens.aym9649.workers.dev/"><strong>Open BugLens</strong></a>
   &nbsp; · &nbsp;
   <a href="https://aym404.github.io/BugLens/BugLens-offline.zip">Download offline</a>
+  &nbsp; · &nbsp;
+  <a href="https://aym404.github.io/BugLens/">GitHub Pages mirror</a>
   &nbsp; · &nbsp;
   <a href="#run-locally">Run locally</a>
 </p>
 
-<a href="https://aym404.github.io/BugLens/">
+<a href="https://buglens.aym9649.workers.dev/">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="./docs/cover-dark.png">
     <img src="./docs/cover.png" width="100%" alt="BugLens home screen with options to import submissions, review code or load sample data">
@@ -28,10 +30,10 @@ Open **Code review → Load example**. The C++ loop reads one element past the e
 </picture>
 
 - **Review a solution.** Run C, C++, Java, Python, JavaScript, TypeScript or SQL. Inspect HTML and CSS with static checks.
-- **Find patterns.** Choose **Load sample data** or import CSV or JSON submissions to explore solve times, acceptance rates and recurring errors.
+- **Find patterns.** Choose **Load sample data** or import a public Codeforces handle, CSV or JSON submissions to explore solve times, acceptance rates and recurring errors.
 - **Practice again.** Revisit failed attempts, generate tests from recorded mistakes and export a practice report.
 
-Guest mode works without an account. Code and practice history stay in your browser, where anyone using the same browser profile can access saved work. Use **Settings → Privacy & data** to export or clear it.
+Guest mode works without an account. Code and practice history stay in your browser, where anyone using the same browser profile can access saved work. Use **Settings → Privacy & data** to export, restore or clear it. [Move saved work between sites](./docs/setup.md#move-saved-work-between-sites).
 
 ## Run locally
 
