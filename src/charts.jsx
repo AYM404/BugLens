@@ -1,10 +1,10 @@
+import { CountUp, SpotlightCard } from './overview'
 import React, { useState, useRef, useEffect } from 'react'
 import {
   ArrowUpRight,
   ArrowDownRight,
   CodeXml,
   CircleCheck,
-  Timer,
   TriangleAlert,
   Info,
   Lightbulb,
@@ -109,6 +109,7 @@ function curve(pts, t = 0.16) {
     .join(' ')
 }
 function Spark({ values, color }) {
+  const fill = React.useId()
   const valid = values.filter((x) => x != null)
   if (valid.length < 2) return null
   const low = Math.min(...valid),
@@ -127,6 +128,13 @@ function Spark({ values, color }) {
       className="spark"
       viewBox="0 0 100 46"
     >
+      <defs>
+        <linearGradient id={fill} x2="0" y2="1">
+          <stop stopColor={color} stopOpacity=".24" />
+          <stop offset="1" stopColor={color} stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <path d={d + ' V46 H0 Z'} fill={'url(#' + fill + ')'} />
       <path
         d={d}
         stroke={color}
@@ -153,7 +161,6 @@ const metrics = [
     'var(--success)',
     'Accepted submissions divided by all submissions.',
   ],
-  ['Avg. solve time', 'time', Timer, 'var(--time)', ''],
   [
     'Total mistakes',
     'failed',
@@ -171,7 +178,7 @@ export function Metrics({ ctx }) {
     Math.max(1, Math.ceil((end - start + 1) / 14)),
   )
   return (
-    <div className="metrics panel">
+    <div className="metrics">
       {metrics.map(([label, k, Icon, c, hint], i) => {
         const value = s[k],
           past = previous[k]
@@ -180,9 +187,8 @@ export function Metrics({ ctx }) {
             ? +(((value - past) * 100) / past).toFixed(1)
             : null
         const better = i < 2 ? change > 0 : change < 0
-        const mins = Math.floor(Math.round((value || 0) * 60) / 60)
         return (
-          <section
+          <SpotlightCard
             key={k}
             className={
               'metric ' +
@@ -204,18 +210,10 @@ export function Metrics({ ctx }) {
                     ' estimated from the previous solve or contest start. Untimed attempts excluded.'}
               </InfoTip>
             </div>
-            <div className="metricvalue">
-              {value == null ? (
-                '—'
-              ) : k === 'time' ? (
-                <>
-                  {mins}
-                  <span>m</span>{' '}
-                  {String(Math.round(value * 60) % 60).padStart(2, '0')}
-                  <span>s</span>
-                </>
-              ) : (
-                value + (i === 1 ? '%' : '')
+            <div className="reading">
+              <CountUp to={value} unit={k} />
+              {values.length > 1 && value != null && (
+                <Spark values={values.map((b) => b[k])} color={c} />
               )}
             </div>
             {rows.length > 0 && (
@@ -249,10 +247,7 @@ export function Metrics({ ctx }) {
                 Includes {s.estimated} estimated
               </small>
             )}
-            {values.length > 1 && value != null && (
-              <Spark values={values.map((b) => b[k])} color={c} />
-            )}
-          </section>
+          </SpotlightCard>
         )
       })}
     </div>
@@ -278,10 +273,11 @@ export function Trend({ ctx }) {
   ]
   const shown = lines.filter((x) => !hidden.includes(x[0]))
   const max = Math.max(...points.flatMap((p) => shown.map(([k]) => p[k])), 4)
-  const step = [
-    1, 2, 3, 4, 5, 8, 10, 15, 20, 25, 40, 50, 100, 200, 500, 1000, 2000, 5000,
-    10000,
-  ].find((x) => x * 4 >= max)
+  const step =
+    [
+      1, 2, 3, 4, 5, 8, 10, 15, 20, 25, 40, 50, 100, 200, 500, 1000, 2000, 5000,
+      10000,
+    ].find((x) => x * 4 >= max) ?? Math.ceil(max / 4)
   const pos = (i) =>
     points.length === 1 ? 50 : (i * 100) / (points.length - 1)
   const y = (v) => 100 - (v / (step * 4)) * 100
@@ -295,7 +291,7 @@ export function Trend({ ctx }) {
   }, [])
   const skip = Math.max(1, Math.ceil((n - 1) / (narrow ? 3 : 6)))
   return (
-    <section className="panel trend">
+    <SpotlightCard className="trend">
       <div className="spread">
         <h2>Submission trends</h2>
         <Menu
@@ -313,7 +309,7 @@ export function Trend({ ctx }) {
         {lines.map(([k, l, c]) => (
           <button
             key={k}
-            style={{ opacity: hidden.includes(k) ? 0.4 : 1 }}
+
             aria-pressed={!hidden.includes(k)}
             onClick={() => hide(hidden.includes(k) || hidden.length ? [] : [k])}
           >
@@ -325,6 +321,7 @@ export function Trend({ ctx }) {
       </div>
       <div
         className="graph"
+        style={{ '--digits': String(step * 4).length + 'ch' }}
         onFocus={() => setHover((h) => h ?? 0)}
         tabIndex={0}
         role="group"
@@ -359,6 +356,12 @@ export function Trend({ ctx }) {
             ),
         )}
         <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="plot">
+          <defs>
+            <linearGradient id="accepted-area" x2="0" y2="1">
+              <stop stopColor="var(--accepted)" stopOpacity=".26" />
+              <stop offset="1" stopColor="var(--accepted)" stopOpacity=".01" />
+            </linearGradient>
+          </defs>
           {shown.map(([k, , c]) => {
             const d = curve(
               points.map((p, i) => [pos(i), y(p[k])]),
@@ -370,14 +373,14 @@ export function Trend({ ctx }) {
                   <path
                     className="area"
                     d={d + ' L100 100 H0 Z'}
-                    fill={c}
-                    fillOpacity=".09"
+                    fill="url(#accepted-area)"
                   />
                 )}
                 <path
                   d={d}
                   fill="none"
                   stroke={c}
+                  strokeDasharray={k === 'failed' ? '4 5' : undefined}
                   strokeWidth="2.7"
                   strokeLinecap="round"
                   vectorEffect="non-scaling-stroke"
@@ -392,7 +395,7 @@ export function Trend({ ctx }) {
               (i === h || n <= 12 || i === n - 1) && (
                 <i
                   key={k + i}
-                  className="point"
+                  className={'point ' + k}
                   style={{
                     left: pos(i) + '%',
                     top: y(p[k]) + '%',
@@ -408,7 +411,7 @@ export function Trend({ ctx }) {
             <div
               role="status"
               className="hoverbox"
-              style={pos(h) > 56 ? { right: 10 } : { left: 10 }}
+              style={pos(h) > 50 ? { right: 6 } : { left: 6 }}
             >
               {points[h].label}
               {size > 1 && ' – ' + fmt(points[h].last)}
@@ -426,7 +429,7 @@ export function Trend({ ctx }) {
           </div>
         )}
       </div>
-    </section>
+    </SpotlightCard>
   )
 }
 export function Breakdown({ ctx, open, detail = false }) {
@@ -434,13 +437,18 @@ export function Breakdown({ ctx, open, detail = false }) {
   const [hover, set] = useState(null)
   let a = 0
   const parts = types
-    .map((t, i) => ({ ...t, i, rows: s.loss.filter((x) => x.type === i) }))
+    .map((t, i) => ({
+      ...t,
+      i,
+      rows: s.loss.filter((x) => x.type === i),
+    }))
     .filter((t) => t.rows.length)
     .sort((a, b) => b.rows.length - a.rows.length)
+    .map((part, index) => ({ ...part, color: 'var(--slice-' + index + ')' }))
   const current = parts.find((t) => t.i === hover)
   if (detail && parts.length)
     return (
-      <section className="panel causes">
+      <SpotlightCard className="causes">
         <div className="spread">
           <h2>Failures by cause</h2>
           <small>{s.failed} total</small>
@@ -470,10 +478,10 @@ export function Breakdown({ ctx, open, detail = false }) {
             )
           })}
         </div>
-      </section>
+      </SpotlightCard>
     )
   return (
-    <section className="panel breakdown">
+    <SpotlightCard className="breakdown">
       <div className="spread">
         <h2>
           Mistake breakdown{' '}
@@ -498,8 +506,7 @@ export function Breakdown({ ctx, open, detail = false }) {
             <svg viewBox="0 0 120 120">
               {parts.map((t) => {
                 const fraction = (t.rows.length / s.failed) * 100
-                const gap =
-                  parts.length === 1 ? 0 : Math.min(0.74, fraction / 4)
+                const gap = parts.length === 1 ? 0 : Math.min(1.6, fraction / 4)
                 const offset = a
                 a += fraction
                 return (
@@ -516,14 +523,16 @@ export function Breakdown({ ctx, open, detail = false }) {
                     stroke={t.color}
                     strokeDasharray={fraction - gap + ' 100'}
                     strokeDashoffset={-offset - gap / 2}
-                    strokeWidth={hover === t.i ? 16 : 13}
+                    strokeWidth={hover === t.i ? 18 : 15}
                     opacity={current && hover !== t.i ? 0.5 : 1}
                   />
                 )
               })}
             </svg>
             <div>
-              <strong>{current ? current.rows.length : s.failed}</strong>
+              <strong className={s.failed > 999 ? 'large-total' : undefined}>
+                {current ? current.rows.length : s.failed}
+              </strong>
               <small>{current?.short || 'Mistakes'}</small>
             </div>
           </div>
@@ -551,7 +560,7 @@ export function Breakdown({ ctx, open, detail = false }) {
       ) : (
         <div className="empty">No failed submissions this period.</div>
       )}
-    </section>
+    </SpotlightCard>
   )
 }
 export function Insight({ ctx, go }) {
@@ -559,17 +568,17 @@ export function Insight({ ctx, go }) {
   const [index, set] = useState(0)
   if (!cards.length)
     return (
-      <section className="panel insight">
+      <SpotlightCard className="insight">
         <h2>Key insights</h2>
         <p className="empty">
           No comparable groups yet. Add at least three attempts per group.
         </p>
         <Sample n={ctx.rows.length} />
-      </section>
+      </SpotlightCard>
     )
   const c = cards[index % cards.length]
   return (
-    <section className="panel insight">
+    <SpotlightCard className="insight">
       <div className="spread">
         <h2>
           <Lightbulb size={18} color="var(--accent)" />
@@ -619,6 +628,6 @@ export function Insight({ ctx, go }) {
           ))}
         </div>
       </div>
-    </section>
+    </SpotlightCard>
   )
 }

@@ -1,10 +1,16 @@
-import { parser as java } from '@lezer/java'
+import { javaNames } from './diagnostics.js'
 import { gunzipSync } from 'fflate'
 import { runtimes, fileName } from './runtimes.js'
 
-async function loadAsset(file, signal) {
+export async function loadAsset(file, signal) {
   const embedded = document.getElementById('asset-' + file)
   if (embedded) {
+    if (Uint8Array.fromBase64 && globalThis.DecompressionStream) {
+      const bytes = Uint8Array.fromBase64(embedded.textContent)
+      return new Response(
+        new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip')),
+      ).arrayBuffer()
+    }
     const raw = atob(embedded.textContent)
     const compressed = new Uint8Array(raw.length)
     for (let i = 0; i < raw.length; i++) compressed[i] = raw.charCodeAt(i)
@@ -18,7 +24,7 @@ async function loadAsset(file, signal) {
     throw Error(
       'Missing runtime file: ' +
         file +
-        '. Rebuild CodeTrace with npm run build.',
+        '. Rebuild BugLens with npm run build.',
     )
   return res.arrayBuffer()
 }
@@ -36,38 +42,24 @@ export async function loadAssets(files, signal) {
 // Only the bridge runs in the frame. Library bytes are separate from the
 // submitted program, which is passed as data to a disposable worker.
 const bridge = `<script>
-onmessage=({data,ports:[port]})=>{
-  const {assets,scripts,lang,source,input,mainClass}=data
+onmessage=({data:{assets,scripts,lang,replay},ports:[port]})=>{
   const parts=scripts.flatMap(name=>[assets[name],'\\n;\\n'])
-  const url=URL.createObjectURL(new Blob(parts,{type:'text/javascript'}))
-  const worker=new Worker(url)
-  port.onmessage=()=>worker.terminate()
+  const worker=new Worker(URL.createObjectURL(new Blob(parts,{type:'text/javascript'})))
   worker.onerror=e=>port.postMessage({error:e.message||'Worker failed to start.'})
   worker.onmessage=({data:msg})=>{
     if(msg?.type==='initialized'){
-      worker.postMessage({cmd:'run',source,input,mainClass})
+      port.onmessage=({data})=>data?worker.postMessage(data):worker.terminate()
     }else if(msg?.type==='init-error')port.postMessage({error:msg.error})
-    else if(msg?.type==='result')port.postMessage(msg)
+    else if(msg?.type==='result'||msg?.type==='compiled')port.postMessage(msg)
   }
-  worker.postMessage({assets,lang,source,input,mainClass})
+  worker.postMessage({assets,lang,replay},Object.values(assets))
 }
 </script>`
-
-function javaEntry(text) {
-  const classes = java.parse(text).topNode.getChildren('ClassDeclaration')
-  const entry =
-    classes.find((node) => node.getChild('Modifiers')?.getChild('public')) ||
-    classes.find((node) =>
-      /\bstatic\s+void\s+main\s*\(/.test(text.slice(node.from, node.to)),
-    ) ||
-    classes[0]
-  const name = entry?.getChild('Definition')
-  return name ? text.slice(name.from, name.to) : 'Main'
-}
-export async function execute({ lang, text }, input, signal, progress) {
-  const files = runtimes[lang]
-  const assets = await loadAssets([...files, 'execute.js'], signal)
-  signal.throwIfAborted()
+function prepare(lang, replay = false) {
+  const control = new AbortController()
+  const files = runtimes[lang].filter(
+    (f) => !replay || f.endsWith('.js') || f.endsWith('deobfuscator.wasm'),
+  )
   const scripts = files
     .map(fileName)
     .filter((f) => f.endsWith('.js'))
@@ -83,9 +75,66 @@ export async function execute({ lang, text }, input, signal, progress) {
     (lang === 'java' ? "'unsafe-eval'" : "'wasm-unsafe-eval'") +
     "; worker-src blob:; connect-src 'none'"
   frame.srcdoc = policy.outerHTML + bridge
-  const mainClass = lang === 'java' ? javaEntry(text) : undefined
+  loadAssets([...files, 'execute.js'], control.signal)
+    .then((assets) => {
+      if (control.signal.aborted) return
+      frame.onload = () =>
+        frame.contentWindow?.postMessage(
+          { scripts, assets, lang, replay },
+          '*',
+          [port2, ...Object.values(assets)],
+        )
+      document.body.append(frame)
+    })
+    .catch((e) => {
+      if (!control.signal.aborted) port2.postMessage({ error: e.message })
+    })
+  return {
+    lang,
+    port,
+    close() {
+      control.abort()
+      port.postMessage(null)
+      port.close()
+      frame.remove()
+    },
+  }
+}
+
+// Only the next run is prepared. A used frame is never shared between programs.
+let idle
+export function warm(lang) {
+  if (!['c', 'cpp', 'java', 'py'].includes(lang)) return
+  idle?.close()
+  const prepared = (idle = prepare(lang))
+  return () => {
+    if (idle === prepared) {
+      idle.close()
+      idle = null
+    }
+  }
+}
+
+export async function execute(
+  { lang, text },
+  input,
+  signal,
+  progress,
+  binary,
+  retain,
+) {
+  signal.throwIfAborted()
+  const names = lang === 'java' ? javaNames(text) : {}
+  if (names.error) return { status: 'Compilation error', stderr: names.error }
+  const runtime = binary
+    ? prepare(lang, true)
+    : idle?.lang === lang
+      ? idle
+      : prepare(lang)
+  if (runtime === idle) idle = null
+  const { port } = runtime
   progress(
-    ['c', 'cpp', 'java', 'ts'].includes(lang)
+    !binary && ['c', 'cpp', 'java', 'ts'].includes(lang)
       ? 'Compiling and running…'
       : 'Running…',
   )
@@ -95,6 +144,16 @@ export async function execute({ lang, text }, input, signal, progress) {
         once: true,
       })
       port.onmessage = ({ data }) => {
+        if (data.type === 'compiled') {
+          if (
+            !binary &&
+            ['java', 'c', 'cpp'].includes(lang) &&
+            data.bytes instanceof Uint8Array &&
+            data.bytes.byteLength <= 8388608
+          )
+            retain({ bytes: data.bytes, fileName: data.fileName })
+          return
+        }
         if (data.type !== 'result')
           return reject(Error(String(data.error).slice(0, 500)))
         const stdout = String(data.stdout ?? '').slice(0, 32768)
@@ -123,17 +182,9 @@ export async function execute({ lang, text }, input, signal, progress) {
         }
         resolve({ stdout, stderr, status: String(status), exitCode })
       }
-      frame.onload = () =>
-        frame.contentWindow.postMessage(
-          { scripts, assets, source: text, input, lang, mainClass },
-          '*',
-          [port2, ...Object.values(assets)],
-        )
-      document.body.append(frame)
+      port.postMessage({ source: text, input, ...names, binary })
     })
   } finally {
-    port.postMessage(null)
-    port.close()
-    frame.remove()
+    runtime.close()
   }
 }

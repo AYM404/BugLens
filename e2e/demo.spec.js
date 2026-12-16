@@ -21,7 +21,7 @@ test('preview is disposable, navigable, and works on mobile', async ({
     for (const name of [
       'Overview',
       'Mistakes',
-      'Contests',
+      'Tests',
       'Practice',
       'Reports',
       'Code review',
@@ -46,7 +46,7 @@ test('preview is disposable, navigable, and works on mobile', async ({
           page.waitForEvent('download'),
           click('Mistake DNA · PNG'),
         ])
-        expect(d.suggestedFilename()).toBe('CodeTrace-DNA.png')
+        expect(d.suggestedFilename()).toBe('BugLens-DNA.png')
       }
     }
   }

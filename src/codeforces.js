@@ -75,7 +75,7 @@ export async function loadHistory(
     signal.throwIfAborted()
     const method = statusMethod(handle, from)
     const response = await get(
-      direct ? method : '/api/history?handle=' + handle + '&from=' + from,
+      direct ? method : './api/history?handle=' + handle + '&from=' + from,
       signal,
       direct,
     )
@@ -96,7 +96,7 @@ export async function loadHistory(
   let ratings = []
   try {
     const result = await get(
-      direct ? 'user.rating?handle=' + handle : '/api/rating?handle=' + handle,
+      direct ? 'user.rating?handle=' + handle : './api/rating?handle=' + handle,
       signal,
       direct,
     )

@@ -12,7 +12,7 @@ test('proxy validates offsets and enforces the 25k cap', async () => {
     () => {},
     false,
     async (path) => {
-      if (path.startsWith('/api/rating')) return []
+      if (path.startsWith('./api/rating')) return []
       calls.push(path)
       return {
         status: Array.from({ length: 500 }, (_, i) => ({

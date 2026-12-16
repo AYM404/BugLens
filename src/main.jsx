@@ -1,3 +1,6 @@
+import { Tests } from './tests'
+import { record, reconcile } from './exercises'
+import { GradientText } from './overview'
 import React, { useEffect, useState, useMemo, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
@@ -7,12 +10,20 @@ import {
   CalendarDays,
   FileText,
   Database,
+  ScanLine,
   Download,
   RefreshCw,
   MonitorDown,
 } from 'lucide-react'
 import './style.css'
 import './dashboard.css'
+import './mono.css'
+import './guest.css'
+import './access.css'
+import './motion.css'
+import { endSession, rememberEmail, savedEmail } from './auth'
+import { Access } from './access'
+import { CookieNotice, Privacy, Policy } from './privacy'
 import { Start, LogAttempt, Profiles } from './start'
 import { emptyProject, mergeHistory } from './workspace'
 import { openWorkspace } from './storage'
@@ -28,7 +39,6 @@ import {
   PatternTable,
   Submissions,
   Mistakes,
-  Contests,
   Practice,
   Report,
   Detail,
@@ -72,11 +82,60 @@ function Workspace({ session }) {
       ? ''
       : 'Storage unavailable. Only this tab will retain changes. Export before closing.',
   )
+  const [account, setAccount] = useState(null)
+  useEffect(() => {
+    savedEmail()
+  }, [])
+  useEffect(() => {
+    if (!account) return
+    const expire = () => {
+      if (Date.now() >= account.expires) {
+        account.client.dispose()
+        setAccount(null)
+        tell('Session ended. You can continue as a guest.')
+      }
+    }
+    const timer = setTimeout(
+      expire,
+      Math.max(0, account.expires - Date.now() + 10),
+    )
+    document.addEventListener('visibilitychange', expire)
+    return () => {
+      clearTimeout(timer)
+      document.removeEventListener('visibilitychange', expire)
+    }
+  }, [account])
+  async function signOut() {
+    setAccount(null)
+    rememberEmail('')
+    const revoked = await endSession(account.client)
+    tell(
+      revoked
+        ? 'Signed out.'
+        : 'Signed out on this device. Server sign-out could not be confirmed.',
+    )
+  }
+  const [observations, setObservations] = useState(new Map())
+
+  function changeSeen(change) {
+    setObservations((prev) => {
+      const copy = new Map(prev)
+      const rows = change(copy.get(project.key) || [])
+      if (rows.length) copy.set(project.key, rows)
+      else copy.delete(project.key)
+      return copy
+    })
+  }
+  function observe(doc, issues, result) {
+    changeSeen((rows) => record(rows, doc, issues, result))
+  }
   const [profiles, setProfiles] = useState([])
   const [project, setProject] = useState(session.project),
     [range, setRange] = useState(0)
   const [page, setPage] = useState(0),
-    [stack, setStack] = useState([]),
+    [stack, setStack] = useState(() =>
+      location.hash === '#sign-in' ? [{ kind: 'access' }] : [],
+    ),
     [nav, setNav] = useState(false),
     [toast, tell] = useState('')
   const pendingSave = useRef(null)
@@ -123,10 +182,10 @@ function Workspace({ session }) {
     setStack([])
     window.scrollTo(0, 0)
   }
-  function add(files) {
+  function add(files, keepBlank = false) {
     if (!files.length) return
     setDocs((prev) =>
-      prev.length === 1 && !prev[0].text && !prev[0].original
+      !keepBlank && prev.length === 1 && !prev[0].text && !prev[0].original
         ? files
         : [...prev, ...files],
     )
@@ -152,6 +211,17 @@ function Workspace({ session }) {
     window.addEventListener('keydown', handle)
     return () => window.removeEventListener('keydown', handle)
   }, [stack.length])
+  function closeDialogs() {
+    if (location.hash === '#sign-in') historyReplace()
+    setStack([])
+  }
+  function historyReplace() {
+    try {
+      window.history.replaceState(null, '', location.href.split('#')[0])
+    } catch {
+      location.hash = ''
+    }
+  }
   const hide = () => setStack((x) => x.slice(0, -1))
   const m = stack.at(-1)
   const previewBackup = useRef(null)
@@ -165,6 +235,7 @@ function Workspace({ session }) {
     go(0)
   }
   function leavePreview() {
+    changeSeen(() => [])
     const saved = previewBackup.current
     setProject(saved.project)
     setDocs(saved.docs)
@@ -215,10 +286,22 @@ function Workspace({ session }) {
     },
   }
   useEffect(() => {
-    document.title = pages[page][2] + ' · CodeTrace'
+    document.title = pages[page][2] + ' · BugLens'
   }, [page])
   useEffect(() => {
     if (!store || project.sample) return
+    if (
+      project === session.project &&
+      !data.length &&
+      !Object.keys(tasks).length &&
+      profile === 'My workspace'
+    ) {
+      store
+        .listProfiles()
+        .then(setProfiles)
+        .catch(() => warnStorage('Could not open profiles.'))
+      return
+    }
     store
       .storeProject(project)
       .then(() => {
@@ -253,6 +336,7 @@ function Workspace({ session }) {
     )
   }
   function switchTo(next) {
+    if (project.sample || next.key === project.key) changeSeen(() => [])
     previewBackup.current = null
     const blank = makeDocument()
     setDocs([blank])
@@ -262,6 +346,8 @@ function Workspace({ session }) {
     go(0)
   }
   const modalTitles = {
+    access: 'Sign in',
+    privacy: 'Privacy & data',
     info: 'Your workspace',
     help: 'Help & shortcuts',
     search: 'Search submissions',
@@ -272,10 +358,11 @@ function Workspace({ session }) {
     log: m?.doc?.suggestion ? 'Log problem' : 'Log practice',
     profiles: 'Local profiles',
   }
-  const Page = [null, Mistakes, Contests, Practice, Report][page]
+  const Page = [null, Mistakes, null, Practice, Report][page]
   return (
     <div className={'layout ' + (collapsed ? 'mini' : '')}>
       <Sidebar
+        signedIn={!!account}
         rail={rail}
         nav={nav}
         setNav={setNav}
@@ -306,10 +393,12 @@ function Workspace({ session }) {
           sample={project.sample}
           leavePreview={leavePreview}
         />
-        <main key={page} className="shell">
+        <CookieNotice open={() => show({ kind: 'privacy' })} />
+        <main key={page} className={page === 0 ? 'shell overview' : 'shell'}>
           {project.sample && (
             <div className="notice preview">
               <span>
+                <ScanLine size={16} />
                 {profile} · Temporary preview. Edits disappear when you leave.
               </span>
               <button className="btn" onClick={leavePreview}>
@@ -323,8 +412,11 @@ function Workspace({ session }) {
               <button onClick={() => warnStorage('')}>Dismiss</button>
             </div>
           )}
-          {page === 5 ? (
+          {page === 2 ? (
+            <Tests ctx={ctx} seen={observations.get(project.key) || []} />
+          ) : page === 5 ? (
             <Review
+              observe={observe}
               docs={docs}
               setDocs={setDocs}
               active={active}
@@ -337,7 +429,9 @@ function Workspace({ session }) {
             <>
               <div className="spread heading">
                 <div>
-                  <h1>{pages[page][2]}</h1>
+                  <h1>
+                    <GradientText>{pages[page][2]}</GradientText>
+                  </h1>
                   {page === 0 && data.length > 0 && (
                     <p className="subtitle">
                       {counted(rows.length, 'submission')} ·{' '}
@@ -387,7 +481,10 @@ function Workspace({ session }) {
                   </button>
                 </section>
               ) : (
-                <div className="stack" key={range + '-' + profile}>
+                <div
+                  className={page === 0 ? 'bento' : 'stack'}
+                  key={range + '-' + profile}
+                >
                   {page === 0 ? (
                     <>
                       <Metrics ctx={ctx} />
@@ -407,19 +504,15 @@ function Workspace({ session }) {
                           </button>
                         </section>
                       )}
-                      <div className="columns">
-                        <Trend ctx={ctx} />
-                        <Breakdown
-                          ctx={ctx}
-                          open={(type) =>
-                            type == null ? go(1) : show({ kind: 'type', type })
-                          }
-                        />
-                      </div>
-                      <div className="columns second">
-                        <PatternTable ctx={ctx} />
-                        <Insight ctx={ctx} go={go} />
-                      </div>
+                      <Trend ctx={ctx} />
+                      <Breakdown
+                        ctx={ctx}
+                        open={(type) =>
+                          type == null ? go(1) : show({ kind: 'type', type })
+                        }
+                      />
+                      <PatternTable ctx={ctx} />
+                      <Insight ctx={ctx} go={go} />
                     </>
                   ) : (
                     <Page ctx={ctx} />
@@ -446,6 +539,7 @@ function Workspace({ session }) {
       </div>
       {m && (
         <Modal
+          access={m.kind === 'access'}
           key={stack.length}
           title={modalTitles[m.kind] || m.name}
           wide={[
@@ -457,24 +551,28 @@ function Workspace({ session }) {
             'edit',
           ].includes(m.kind)}
           back={stack.length > 1}
-          hide={hide}
-          close={() => setStack([])}
+          hide={m.kind === 'access' ? closeDialogs : hide}
+          close={closeDialogs}
         >
-          {m.kind === 'import' ? (
-            <Import
-              preset={m.preset}
-              replace={
-                m.preset
-                  ? (incoming) =>
-                      preview(
-                        incoming.data,
-                        'Public preview · ' + incoming.profile,
-                      )
-                  : replace
-              }
-              profile={profile}
-              add={add}
+          {m.kind === 'access' ? (
+            <Access
+              leave={closeDialogs}
+              signedIn={(session, saved) => {
+                setAccount(session)
+                if (!saved) tell('Email storage unavailable.')
+              }}
             />
+          ) : m.kind === 'privacy' ? (
+            <Privacy
+              account={account}
+              store={store}
+              show={show}
+              leave={closeDialogs}
+            />
+          ) : m.kind === 'policy' ? (
+            <Policy name={m.name} />
+          ) : m.kind === 'import' ? (
+            <Import replace={replace} profile={profile} add={add} />
           ) : m.kind === 'profiles' ? (
             <Profiles
               project={project}
@@ -493,7 +591,16 @@ function Workspace({ session }) {
               }}
             />
           ) : m.kind === 'log' ? (
-            <LogAttempt doc={m.doc} save={replace} />
+            <LogAttempt
+              doc={m.doc}
+              save={(incoming) => {
+                if (m.doc && incoming.data[0]?.verdict !== 'AC') {
+                  const d = m.doc
+                  changeSeen((rows) => reconcile(rows, d, incoming.data[0]))
+                }
+                replace(incoming)
+              }}
+            />
           ) : m.kind === 'search' ? (
             <Submissions
               ctx={{ ...ctx, rows: history }}
@@ -502,13 +609,13 @@ function Workspace({ session }) {
               limit={7}
             />
           ) : m.kind === 'help' ? (
-            <div className="stack">
+            <div className="stack help-list">
               <div>
                 <h3>Analyze contest history</h3>
                 <p>
-                  Log practice or import a Codeforces handle, CSV or JSON file.
-                  Choose a mistake to see its evidence. Press Ctrl + K or ⌘ + K
-                  to search all attempts.
+                  Log practice or import a CSV or JSON file. Choose a mistake to
+                  see its evidence. Press <kbd>Ctrl + K</kbd> or{' '}
+                  <kbd>⌘ + K</kbd> to search all attempts.
                 </p>
               </div>
               <div>
@@ -516,8 +623,9 @@ function Workspace({ session }) {
                 <p>
                   Upload source files or paste code. Use Run to test a program
                   with input. Select an issue to go to its line. Apply a
-                  suggested change, then use Ctrl + Z or ⌘ + Z to undo. Download
-                  the code before leaving the page.
+                  suggested change, then use <kbd>Ctrl + Z</kbd> or{' '}
+                  <kbd>⌘ + Z</kbd> to undo. Download the code before leaving the
+                  page.
                 </p>
               </div>
               <button className="btn primary" onClick={() => go(5)}>
@@ -537,25 +645,57 @@ function Workspace({ session }) {
           ) : m.kind === 'edit' ? (
             <Edit ctx={{ ...ctx, rows: history }} id={m.id} close={hide} />
           ) : m.kind === 'info' ? (
-            <div className="stack">
+            <div className="stack settings-list">
               <div className="flex">
                 <Avatar profile={profile} />
                 <div>
                   <h3>{profile}</h3>
                   <p>
-                    {counted(data.length, 'submission')} · Saved in this browser
+                    {counted(data.length, 'submission')} ·{' '}
+                    {project.sample
+                      ? 'Temporary preview'
+                      : store
+                        ? 'Saved in this browser'
+                        : 'This tab only'}
                   </p>
                 </div>
               </div>
               <p>
-                New submissions are added to this profile. Your history, notes
-                and goals stay in this browser. Export a copy before changing
-                devices.
+                Your work stays in this browser. Supabase processes your account
+                details when you sign up, sign in or recover a password. No
+                history is synced. Local profiles are shared on this browser.
               </p>
+              {account ? (
+                <>
+                  <p className="account-name">
+                    Signed in as{' '}
+                    <strong>{account.displayName || account.email}</strong>
+                    {account.displayName && (
+                      <>
+                        <br />
+                        {account.email}
+                      </>
+                    )}
+                  </p>
+                  <button className="btn" onClick={signOut}>
+                    Sign out
+                  </button>
+                </>
+              ) : (
+                <button
+                  className="btn"
+                  onClick={() => show({ kind: 'access' })}
+                >
+                  Sign in
+                </button>
+              )}
+              <button className="btn" onClick={() => show({ kind: 'privacy' })}>
+                Privacy &amp; data
+              </button>
               <button
                 className="btn"
                 disabled={!data.length || project.sample}
-                onClick={() => save(csv(data), 'CodeTrace-history.csv')}
+                onClick={() => save(csv(data), 'BugLens-history.csv')}
               >
                 <Download />
                 Export history as CSV
@@ -583,21 +723,17 @@ function Workspace({ session }) {
               <div className="guidance panel">
                 <h3>How classification works</h3>
                 <p>
-                  CodeTrace checks notes and code changes for known patterns,
-                  then uses test and resource clues and verdicts. Suggested
-                  causes need verification. Click a submission to review or
-                  override its category.
+                  BugLens checks notes and code changes for known patterns, then
+                  uses test and resource clues and verdicts. Suggested causes
+                  need verification. Click a submission to review or override
+                  its category.
                 </p>
               </div>
               {location.protocol !== 'file:' && (
                 <a
                   className="link"
-                  download="CodeTrace-offline.zip"
-                  href={
-                    import.meta.env.DEV
-                      ? 'https://aym404.github.io/CodeTrace/CodeTrace-offline.zip'
-                      : './CodeTrace-offline.zip'
-                  }
+                  download="BugLens-offline.zip"
+                  href="./BugLens-offline.zip"
                 >
                   <MonitorDown size={16} /> Download offline app
                 </a>

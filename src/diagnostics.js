@@ -23,6 +23,184 @@ export function sourceLanguage(name) {
   const ext = name?.toLowerCase().split('.').at(-1)
   return name?.includes('.') && Object.hasOwn(languages, ext) ? ext : null
 }
+export function pasteLanguage(text) {
+  if (!text || text.length > maxLength) return null
+  const s = text.trim()
+  if (/^<\w+>\s*\([^)]*\)\s*=>/.test(s)) return 'ts'
+  if (/^<(?:!doctype\s+html|[a-z][\w-]*(?:\s[^>]*)?\/?>)/i.test(s))
+    return 'html'
+  if (
+    /^(?:[.#][\w-]+|[a-z][\w-]*)[^{}=;()]*\{\s*[\w-]+\s*:/i.test(s) &&
+    !/^(?:class|function|interface)\s/.test(s)
+  )
+    return 'css'
+  const code = s.replace(
+    /\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\x60[^\x60]*\x60/g,
+    ' ',
+  )
+  if (
+    /^\s*(?:select\s+\S|insert\s+into|create\s+(?:table|view)|update\s+\w+\s+set|delete\s+from|with\s+\w+\s+as\s*\()/im.test(
+      code,
+    )
+  )
+    return 'sql'
+  const cpp =
+    /^\s*(?:#\s*include\s*<(?:iostream|vector|bits\/stdc\+\+\.h|cstdio|string|algorithm|map|set|array|queue)\s*>|using namespace std\b)|\bstd::|\b(?:cout\s*<<|cin\s*>>)/m.test(
+      code,
+    )
+  const c =
+    !cpp &&
+    ((/\b(?:scanf|printf)\s*\(/.test(code) && /\bint\s+main\s*\(/.test(code)) ||
+      /^\s*#\s*include\s*<(?:stdio|stdlib|string|math)\.h>/m.test(code))
+  const java =
+    /^\s*(?:package\s+\w+|import\s+java\.|public\s+(?:(?:final|abstract)\s+)?(?:class|interface|enum|record)\s+)|\b(?:System\.(?:out|in|err)\b|static\s+void\s+main\s*\()/m.test(
+      code,
+    )
+  const ts =
+    /^\s*(?:interface\s+\w+\s*\{\s*\w+\??\s*:|type\s+\w+\s*=|(?:const|let|var)\s+\w+\s*:)|(?:[(,]\s*\w+\??|\))\s*:\s*(?:number|string|boolean|unknown|void|any)\b/m.test(
+      code,
+    )
+  const js =
+    !ts &&
+    /^\s*(?:console\.|(?:let|const|var)\s+\w+\s*=|(?:async\s+)?function\s+\w+\s*\()|=>\s*\{/m.test(
+      code,
+    )
+  const py =
+    /^[ \t]*[\w, \t]+=[ \t]*(?:map\([^;\n]*|[\w.]*\()?\s*input\s*\(/m.test(
+      code,
+    ) ||
+    /^\s*(?:(?:async )?def\s+\w+|print\s*\(|from\s+\w+\s+import\b|import\s+\w+\s*$|(?:for|if|while)\s+.+:\s*$|(?:\w+\s*=\s*)?(?:(?:int|float|str)\s*\(\s*)?input\s*\()|sys\.(stdin|stdout)\./m.test(
+      code,
+    )
+  const matches = Object.entries({ cpp, c, java, ts, js, py }).filter(
+    ([, match]) => match,
+  )
+  return matches.length === 1 ? matches[0][0] : null
+}
+
+export function javaNames(text) {
+  const root = java.parse(text).topNode
+  const name = (node) => node && text.slice(node.from, node.to)
+  const types = [
+    'ClassDeclaration',
+    'InterfaceDeclaration',
+    'RecordDeclaration',
+    'EnumDeclaration',
+    'AnnotationTypeDeclaration',
+  ].flatMap((type) => root.getChildren(type))
+  const published = types.filter((n) =>
+    n.getChild('Modifiers')?.getChild('public'),
+  )
+  const launch = types.filter((n) =>
+    (
+      n.getChild('ClassBody') ||
+      n.getChild('InterfaceBody') ||
+      n.getChild('RecordBody') ||
+      n.getChild('EnumBody')
+    )
+      ?.getChildren('MethodDeclaration')
+      .some((method) => {
+        const mods = method.getChild('Modifiers')
+        const args = name(method.getChild('FormalParameters'))
+        return (
+          mods?.getChild('static') &&
+          mods.getChild('public') &&
+          method.getChild('void') &&
+          name(method.getChild('Definition')) === 'main' &&
+          /^\(\s*(?:final\s+)?(?:java\.lang\.)?String\s*(?:(?:\[\s*\]|\.\.\.)\s*[\w$]+|[\w$]+\s*\[\s*\])\s*\)$/.test(
+            args,
+          )
+        )
+      }),
+  )
+  const main = name(launch[0]?.getChild('Definition'))
+  const file = name(
+    (published[0] || launch[0] || types[0])?.getChild('Definition'),
+  )
+  const pkg = name(root.getChild('PackageDeclaration'))?.match(
+    /package\s+([\w.]+)/,
+  )?.[1]
+  const error =
+    published.length > 1
+      ? 'Use only one public class in a Java file.'
+      : launch.length > 1
+        ? 'Multiple main methods. Keep one entry class for this run.'
+        : !main
+          ? 'Add a public static void main(String[] args) method to run this file.'
+          : null
+  return {
+    sourceFile: file && published.length < 2 ? file + '.java' : null,
+    mainClass: pkg ? pkg + '.' + main : main,
+    error,
+  }
+}
+
+export function compilerAdvice(text, lang, stderr = '') {
+  let insert = ''
+  if (
+    lang === 'cpp' &&
+    /(undeclared identifier|no member named|unknown type name)/i.test(stderr)
+  ) {
+    const items = ['cin', 'cout', 'cerr', 'clog', 'endl'].filter((x) =>
+      new RegExp('\\b' + x + '\\b').test(stderr),
+    )
+    if (items.length) {
+      if (!/#\s*include\s*<(?:iostream|bits\/stdc\+\+\.h)>/.test(text))
+        insert += '#include <iostream>\n'
+      if (!/using\s+namespace\s+std\b/.test(text))
+        for (const item of items) {
+          if (
+            new RegExp('(?<![:\\w])' + item + '\\b').test(text) &&
+            !text.includes('using std::' + item)
+          )
+            insert += 'using std::' + item + ';\n'
+        }
+    }
+  } else if (
+    lang === 'c' &&
+    /(?:printf|scanf|puts|getchar)/.test(stderr) &&
+    /undeclared|implicit declaration/i.test(stderr) &&
+    !/#\s*include\s*<stdio\.h>/.test(text)
+  ) {
+    insert = '#include <stdio.h>\n'
+  } else if (
+    lang === 'java' &&
+    /Scanner/.test(stderr) &&
+    /resolve|symbol|not found/i.test(stderr) &&
+    !/\bpackage\b|import\s+java\.util\.(?:Scanner|\*)/.test(text)
+  ) {
+    insert = 'import java.util.Scanner;\n'
+  }
+  return insert
+    ? {
+        from: 0,
+        to: 0,
+        insert,
+        title: 'Missing declaration',
+        severity: 'warning',
+      }
+    : null
+}
+
+export const batchable = (x) =>
+  x.severity === 'error' &&
+  x.insert !== undefined &&
+  ![
+    'Type mismatch',
+    'Duplicate attribute',
+    'Unexpected closing tag',
+    'Missing indentation',
+    'Missing comparison',
+  ].includes(x.title)
+export function batchFix(text, lang) {
+  for (let i = 0; i < 4; i++) {
+    const next = patchText(text, analyze(text, lang).filter(batchable))
+    if (next === text || next.length > maxLength) break
+    text = next
+  }
+  return text
+}
+
 export function detectLanguage(name = '', source = '') {
   const s = name.toLowerCase().trim()
   if (Object.hasOwn(languages, s)) return s
@@ -183,6 +361,64 @@ export function analyze(doc, lang = 'cpp', streams = true) {
       severity,
     })
   }
+  if (lang === 'py') {
+    for (const m of mask.matchAll(/(?<![\w.])input\(\s*\)(?=\s*[+-]\s*\d+\b)/g))
+      add(
+        m.index,
+        m.index + m[0].length,
+        'Numeric input',
+        'input() returns text. Convert it to an integer if the input is a whole number.',
+        'int(' + m[0] + ')',
+        'warning',
+      )
+  }
+  if (lang === 'java') {
+    for (const m of mask.matchAll(/\bsystem(?=\.(?:out|err|in)\b)/g))
+      add(
+        m.index,
+        m.index + 6,
+        'Java capitalization',
+        'Use System for the standard Java streams.',
+        'System',
+        'warning',
+      )
+    for (const m of mask.matchAll(
+      /\bstatic\s+void\s+Main(?=\s*\(\s*(?:final\s+)?String\b)/g,
+    )) {
+      const pos = m.index + m[0].length - 4
+      add(
+        pos,
+        pos + 4,
+        'Java entry point',
+        'The launcher looks for a method named main, with a lowercase m.',
+        'main',
+        'warning',
+      )
+    }
+  }
+  const spelling = {
+    java: [
+      /\bSystem\.(?:out|err)\.print(?:In|Ln|lnn)(?=\s*\()/g,
+      'System.out.println',
+    ],
+    js: [/\bconsole\.(?:Log|logg)(?=\s*\()/g, 'console.log'],
+    ts: [/\bconsole\.(?:Log|logg)(?=\s*\()/g, 'console.log'],
+    py: [/(?<![\w.])(?:pritn|prnit)(?=\s*\()/g, 'print'],
+    c: [/\b(?:prinf|printff)(?=\s*\()/g, 'printf'],
+    cpp: [/\b(?:prinf|printff)(?=\s*\()/g, 'printf'],
+  }[lang]
+  if (spelling)
+    for (const m of mask.matchAll(spelling[0])) {
+      const fix = m[0].includes('.err.') ? 'System.err.println' : spelling[1]
+      add(
+        m.index,
+        m.index + m[0].length,
+        'Check output function',
+        'Did you mean ' + fix + ' on line {line}?',
+        fix,
+        'warning',
+      )
+    }
   if (webParsers[lang]) {
     checkWeb({ doc, lang, tree, mask, unexpected, add, lineAt })
     if (lang === 'js' || lang === 'ts') checkBounds(mask, lang, add)

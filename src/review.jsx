@@ -1,3 +1,4 @@
+import { GradientText } from './overview'
 import { logSuggestion } from './log-suggestion'
 import { Console } from './console'
 import { runtimes } from './runtimes'
@@ -8,7 +9,7 @@ import { css } from '@codemirror/lang-css'
 import { sql, SQLite } from '@codemirror/lang-sql'
 import { Finder } from './finder'
 import React, { useEffect, useRef, useState, useMemo } from 'react'
-import { EditorState } from '@codemirror/state'
+import { EditorState, Compartment } from '@codemirror/state'
 import {
   EditorView,
   lineNumbers,
@@ -25,10 +26,15 @@ import {
   undo,
   redo,
 } from '@codemirror/commands'
-import { bracketMatching, indentUnit } from '@codemirror/language'
+import {
+  bracketMatching,
+  indentUnit,
+  HighlightStyle,
+  syntaxHighlighting,
+} from '@codemirror/language'
 import { setDiagnostics, lintGutter } from '@codemirror/lint'
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
-import { oneDark } from '@codemirror/theme-one-dark'
+import { tags } from '@lezer/highlight'
 import { cpp } from '@codemirror/lang-cpp'
 import { java } from '@codemirror/lang-java'
 import { python } from '@codemirror/lang-python'
@@ -50,7 +56,17 @@ import {
   ScanLine,
   Play,
 } from 'lucide-react'
-import { analyze, languages, patchText, maxLength } from './diagnostics'
+import {
+  analyze,
+  languages,
+  patchText,
+  maxLength,
+  compilerAdvice,
+  pasteLanguage,
+  javaNames,
+  batchable,
+  batchFix,
+} from './diagnostics'
 import { Menu } from './charts'
 
 const examples = {
@@ -146,54 +162,99 @@ const syntax = {
   css,
   sql: () => sql({ dialect: SQLite }),
 }
-const editorTheme = EditorView.theme({
-  '&': {
-    height: '100%',
-    background: 'var(--bg)',
-    fontSize: '14px',
-    color: '#e2e8f0',
+const ink = HighlightStyle.define([
+  {
+    tag: [
+      tags.keyword,
+      tags.modifier,
+      tags.definitionKeyword,
+      tags.standard(tags.typeName),
+      tags.processingInstruction,
+      tags.meta,
+      tags.bool,
+      tags.tagName,
+    ],
+    color: 'var(--keyword)',
   },
-  '&.cm-focused': { outline: 'none' },
-  '.cm-scroller': {
-    fontFamily: '"SFMono-Regular",Consolas,"Liberation Mono",monospace',
-    lineHeight: '1.75',
-    overflow: 'auto',
+  { tag: tags.controlKeyword, color: 'var(--flow)' },
+  {
+    tag: [
+      tags.string,
+      tags.regexp,
+      tags.attributeValue,
+      tags.special(tags.string),
+    ],
+    color: 'var(--string)',
   },
-  '.cm-content': { padding: '16px 0', caretColor: '#fff' },
-  '.cm-line': { padding: '0 14px 0 10px' },
-  '.cm-gutters': {
-    background: 'var(--bg)',
-    borderRight: '1px solid var(--line)',
-    color: '#9298a9',
+  { tag: tags.number, color: 'var(--number)' },
+  { tag: tags.comment, color: 'var(--comment)' },
+  {
+    tag: [tags.typeName, tags.className, tags.namespace],
+    color: 'var(--type)',
   },
-  '.cm-activeLine,.cm-activeLineGutter': { backgroundColor: '#1c2334' },
-  '.cm-tooltip': {
-    backgroundColor: 'var(--raised)',
-    borderColor: 'var(--edge)',
-    color: '#f1f5f9',
-    maxWidth: '330px',
+  {
+    tag: [tags.variableName, tags.propertyName, tags.attributeName],
+    color: 'var(--variable)',
   },
-  '.cm-cursor': { borderLeftColor: '#fff' },
-  '.cm-gutter-lint': { width: '22px' },
-  '.cm-lintRange-error': {
-    textDecoration: 'underline wavy #ef4444',
-    textUnderlineOffset: '4px',
-    backgroundImage: 'none',
+  {
+    tag: [tags.function(tags.variableName), tags.function(tags.propertyName)],
+    color: 'var(--function)',
   },
-  '.cm-lintRange-warning': {
-    textDecoration: 'underline wavy #f59e0b',
-    textUnderlineOffset: '4px',
-    backgroundImage: 'none',
+])
+const editorTheme = EditorView.theme(
+  {
+    '&': {
+      height: '100%',
+      background: 'var(--bg)',
+      fontSize: '15px',
+      color: 'var(--white)',
+    },
+    '&.cm-focused': { outline: 'none' },
+    '.cm-scroller': {
+      fontFamily: 'Consolas, "Cascadia Mono", var(--mono)',
+      lineHeight: '1.65',
+      overflow: 'auto',
+    },
+    '.cm-content': { padding: '16px 0', caretColor: 'var(--white)' },
+    '.cm-line': { padding: '0 14px 0 10px' },
+    '.cm-gutters': {
+      background: 'var(--bg)',
+      borderRight: '1px solid var(--line)',
+      color: 'var(--muted)',
+    },
+    '.cm-activeLine,.cm-activeLineGutter': { backgroundColor: 'var(--tint)' },
+    '.cm-tooltip': {
+      backgroundColor: 'var(--raised)',
+      borderColor: 'var(--edge)',
+      color: 'var(--white)',
+      maxWidth: '330px',
+    },
+    '.cm-cursor': { borderLeftColor: 'var(--white)' },
+    '.cm-gutter-lint': { width: '22px' },
+    '.cm-lintRange-error': {
+      textDecoration: 'underline wavy var(--white)',
+      textUnderlineOffset: '4px',
+      backgroundImage: 'none',
+    },
+    '.cm-lintRange-warning': {
+      textDecoration: 'underline dotted var(--sub)',
+      textUnderlineOffset: '4px',
+      backgroundImage: 'none',
+    },
+    '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection':
+      { backgroundColor: 'var(--edge)' },
   },
-})
+  { dark: true },
+)
 function Editor({ doc, view, issues, onChange }) {
   const ref = useRef()
+  const language = useMemo(() => new Compartment(), [])
   useEffect(() => {
     const state = EditorState.create({
       doc: doc.text,
       extensions: [
         editorTheme,
-        oneDark,
+        syntaxHighlighting(ink),
         lineNumbers(),
         lintGutter(),
         history(),
@@ -203,7 +264,7 @@ function Editor({ doc, view, issues, onChange }) {
         highlightActiveLineGutter(),
         drawSelection(),
         indentUnit.of('    '),
-        syntax[doc.lang](),
+        language.of(syntax[doc.lang]()),
         EditorView.contentAttributes.of({
           'aria-label': 'Source code',
           spellcheck: 'false',
@@ -216,7 +277,26 @@ function Editor({ doc, view, issues, onChange }) {
           indentWithTab,
         ]),
         EditorView.updateListener.of((u) => {
-          if (u.docChanged) onChange(u.state.doc.toString())
+          if (!u.docChanged) return
+          const action = ['undo', 'redo'].find((name) =>
+            u.transactions.some((tr) => tr.isUserEvent(name)),
+          )
+          const dom = u.view.dom
+          if (action) dom.dataset.history = action
+          else delete dom.dataset.history
+          const text = u.state.doc.toString()
+          let suggested = null
+          if (u.transactions.some((tr) => tr.isUserEvent('input.paste'))) {
+            u.changes.iterChanges((_a, _b, _c, _d, inserted) => {
+              const guess = pasteLanguage(inserted.toString())
+              if (guess && pasteLanguage(text) === guess) suggested = guess
+            })
+          }
+          onChange(
+            text,
+            suggested,
+            u.transactions.some((tr) => tr.isUserEvent('input.fix')),
+          )
         }),
       ],
     })
@@ -226,7 +306,10 @@ function Editor({ doc, view, issues, onChange }) {
       instance.destroy()
       view.current = null
     }
-  }, [doc.id, doc.lang])
+  }, [doc.id])
+  useEffect(() => {
+    view.current.dispatch({ effects: language.reconfigure(syntax[doc.lang]()) })
+  }, [doc.lang])
   useEffect(() => {
     const v = view.current
     if (!v || v.state.doc.toString() !== doc.text) return
@@ -261,6 +344,7 @@ export default function Review({
   add,
   tell,
   log,
+  observe,
 }) {
   const doc = docs.find((x) => x.id === active) ?? docs[0]
   const input = useRef(),
@@ -271,22 +355,40 @@ export default function Review({
   }, [doc.id])
   const [over, setOver] = useState(false)
   const [running, setRunning] = useState(false)
+  const [offer, suggest] = useState(null)
+  const proposed =
+    offer?.id === doc.id && offer.lang !== doc.lang ? offer.lang : null
+  const javaInfo = useMemo(
+    () =>
+      doc.lang === 'java' && doc.text.trim() && doc.text.length <= maxLength
+        ? javaNames(doc.text)
+        : null,
+    [doc.lang, doc.text],
+  )
+  const rename = javaInfo?.sourceFile && javaInfo.sourceFile !== doc.name
+  const inputRevision = useRef(0)
   const [lastRun, saveRun] = useState(null)
   const result = lastRun?.doc === doc ? lastRun.value : null
   const show = React.useCallback(
-    (value) => saveRun(value ? { doc, value } : null),
+    (value) => {
+      saveRun(value ? { doc, value } : null)
+      if (value)
+        observe({ ...doc, inputRevision: inputRevision.current }, [], value)
+    },
     [doc],
   )
   const failed = result && !['Finished', 'Stopped'].includes(result.status)
+  const advice =
+    result?.status === 'Compilation error'
+      ? compilerAdvice(doc.text, doc.lang, result.stderr)
+      : null
   const [plain, setPlain] = useState(true)
   const issues = useMemo(
     () => analyze(doc.text, doc.lang),
     [doc.lang, doc.text],
   )
   const context = doc.original === doc.text ? doc.context : null
-  const fixes = issues.filter(
-    (x) => x.insert !== undefined && x.severity === 'error',
-  )
+  const fixes = issues.filter(batchable)
   const warnings = issues.filter((x) => x.severity === 'warning').length
   const errors = issues.length - warnings + (failed ? 1 : 0)
   const update = (changes) =>
@@ -301,10 +403,19 @@ export default function Review({
     })
     v.focus()
   }
-  function fix(list) {
+  function changeMode(lang) {
+    suggest(null)
+    const name = doc.name.replace(/\.[^.]+$/, '') + '.' + lang
+    update({ lang, name })
+    view.current.focus()
+  }
+  function fix(list, all = false) {
     const v = view.current
     if (v.state.doc.toString() !== doc.text) return
-    const next = patchText(doc.text, list)
+    const next = all ? batchFix(doc.text, doc.lang) : patchText(doc.text, list)
+    if (next === doc.text) return
+    if (list[0].title)
+      observe({ ...doc, inputRevision: inputRevision.current }, list)
     v.dispatch({
       changes: { from: 0, to: doc.text.length, insert: next },
       selection: { anchor: Math.min(list[0].from, next.length) },
@@ -334,7 +445,7 @@ export default function Review({
   }
   function saveReport() {
     const text = [
-      'CodeTrace code review',
+      'BugLens code review',
       doc.name,
       languages[doc.lang],
       context?.message || '',
@@ -380,7 +491,9 @@ export default function Review({
     >
       {over && <div className="dropzone">Drop source files to review</div>}
       <div className="spread heading">
-        <h1>Code review</h1>
+        <h1>
+          <GradientText>Code review</GradientText>
+        </h1>
         <div className="tools">
           <input
             hidden
@@ -393,7 +506,10 @@ export default function Review({
               e.target.value = ''
             }}
           />
-          <button className="btn" onClick={() => add([makeDocument(doc.lang)])}>
+          <button
+            className="btn"
+            onClick={() => add([makeDocument(doc.lang)], true)}
+          >
             <FilePlus2 />
             New file
           </button>
@@ -403,8 +519,36 @@ export default function Review({
           </button>
         </div>
       </div>
+      {proposed && (
+        <div className="notice spread paste-offer" role="status">
+          <span>This looks like {languages[proposed]}. Switch language?</span>
+          <div className="flex">
+            <button
+              className="btn small"
+              onClick={() => {
+                suggest(null)
+                view.current.focus()
+              }}
+            >
+              Keep {languages[doc.lang]}
+            </button>
+            <button
+              className="btn small primary"
+              onClick={() => changeMode(proposed)}
+            >
+              Switch to {languages[proposed]}
+            </button>
+          </div>
+        </div>
+      )}
       <div className="reviewgrid">
-        <section className="panel codepanel">
+        <section
+          className="panel codepanel"
+          onAnimationEnd={(e) => {
+            if (e.animationName === 'turn' && view.current)
+              delete view.current.dom.dataset.history
+          }}
+        >
           <div className="filetabs">
             {docs.map((d) => (
               <div
@@ -434,9 +578,7 @@ export default function Review({
               small
               choices={Object.entries(languages)}
               value={doc.lang}
-              onChange={(lang) =>
-                update({ lang, name: doc.name.replace(/\.[^.]+$/, '.' + lang) })
-              }
+              onChange={changeMode}
             />
             <div className="flex">
               <button
@@ -470,7 +612,9 @@ export default function Review({
                   className="btn small primary"
                   aria-label="Run code"
                   form="program-console"
-                  disabled={!doc.text.trim() || doc.text.length > maxLength}
+                  disabled={
+                    running || !doc.text.trim() || doc.text.length > maxLength
+                  }
                 >
                   <Play />
                   Run
@@ -482,7 +626,23 @@ export default function Review({
             doc={doc}
             view={view}
             issues={issues}
-            onChange={(text) => update({ text })}
+            onChange={(text, lang, fixed) => {
+              suggest(lang ? { id: doc.id, lang } : null)
+              setDocs((all) =>
+                all.map((d) =>
+                  d.id === doc.id
+                    ? {
+                        ...d,
+                        text,
+                        fixedFrom: fixed
+                          ? (d.fixedFrom ?? d.revision ?? 0)
+                          : undefined,
+                        revision: (d.revision || 0) + 1,
+                      }
+                    : d,
+                ),
+              )
+            }}
           />
           <div className="spread codefoot">
             <span className="flex">
@@ -551,6 +711,24 @@ export default function Review({
             </button>
           </div>
           <div className="issues" key={doc.id + plain + Boolean(failed)}>
+            {rename && (
+              <article>
+                <h3>Java file name</h3>
+                <p>Match the file name to its class before downloading.</p>
+                <button
+                  className="link"
+                  onClick={() => update({ name: javaInfo.sourceFile })}
+                >
+                  Rename to {javaInfo.sourceFile}
+                </button>
+              </article>
+            )}
+            {javaInfo?.error && !failed && (
+              <article>
+                <h3>Java entry point</h3>
+                <p>{javaInfo.error}</p>
+              </article>
+            )}
             {failed && (
               <article className="error">
                 <h3>{result.status}</h3>
@@ -571,6 +749,14 @@ export default function Review({
                 >
                   View console
                 </button>
+                {advice && (
+                  <>
+                    <pre className="suggested-code">{advice.insert}</pre>
+                    <button className="link" onClick={() => fix([advice])}>
+                      Apply suggestion
+                    </button>
+                  </>
+                )}
               </article>
             )}
             {context && (
@@ -601,7 +787,7 @@ export default function Review({
                 file here. Findings update as you type.
               </div>
             ) : !issues.length ? (
-              context || failed ? null : (
+              context || failed || rename || javaInfo?.error ? null : (
                 <div className="empty">
                   <CheckCircle2 color="var(--success)" />
                   <h3>No findings</h3>Static checks can miss logic errors.{' '}
@@ -645,23 +831,24 @@ export default function Review({
           <button
             className="btn primary"
             disabled={!fixes.length}
-            onClick={() => fix(fixes)}
+            onClick={() => fix(fixes, true)}
           >
             <Wrench />
             Fix syntax {fixes.length ? '(' + fixes.length + ')' : ''}
           </button>
         </section>
+        {runtimes[doc.lang] && (
+          <Console
+            inputRevision={inputRevision}
+            key={doc.id + doc.lang}
+            doc={doc}
+            result={result}
+            show={show}
+            setRunning={setRunning}
+            jump={jump}
+          />
+        )}
       </div>
-      {runtimes[doc.lang] && (
-        <Console
-          key={doc.id + doc.lang}
-          doc={doc}
-          result={result}
-          show={show}
-          setRunning={setRunning}
-          jump={jump}
-        />
-      )}
       {doc.lang === 'py' && <Finder key={doc.id} doc={doc} log={log} />}
       <p className="privacy">
         Local checks never run your code. HTML and CSS use static analysis only.

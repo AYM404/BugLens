@@ -3,7 +3,9 @@ dist/
 /test-results/
 /playwright-report/
 
-/CodeTrace.html
+/BugLens.html
 .DS_Store
 Thumbs.db
 .env*
+
+!.env.example

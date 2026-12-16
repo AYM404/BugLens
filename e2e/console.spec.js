@@ -4,7 +4,7 @@ import { resolve } from 'node:path'
 
 async function open(page, lang, code, standalone = false) {
   await page.goto(
-    standalone ? pathToFileURL(resolve('CodeTrace.html')).href : '/',
+    standalone ? pathToFileURL(resolve('BugLens.html')).href : '/',
   )
   await page.locator('nav').getByText('Code review').click()
   await page.locator('.review input[type=file]').setInputFiles({

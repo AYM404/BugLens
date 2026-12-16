@@ -42,8 +42,8 @@ void __ubsan_handle_divrem_overflow_abort(struct CTLocation *loc, unsigned left,
 }
 #endif
 `
-  async function native(lang, source, input) {
-    const compiler = await clangWasm.createCompiler(lang, {
+  function prepareNative(lang) {
+    return clangWasm.createCompiler(lang, {
       baseUrl,
       compileArgs: [
         '-O0',
@@ -51,6 +51,8 @@ void __ubsan_handle_divrem_overflow_abort(struct CTLocation *loc, unsigned left,
         '-D_LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_DEBUG',
       ],
     })
+  }
+  async function native(lang, source, input, compiler) {
     try {
       // libc++ normally traps without forwarding the reason to WASI.
       const prefix =
@@ -74,7 +76,7 @@ void ct_fatal(const char*fmt,...){
 `
           : ''
       const result = await compiler.run(
-        prefix + source + '\n#line 1 "codetrace-runtime"\n' + handlers + fatal,
+        prefix + source + '\n#line 1 "buglens-runtime"\n' + handlers + fatal,
         input,
       )
       if (result.errors.length)
@@ -100,13 +102,15 @@ void ct_fatal(const char*fmt,...){
     }
   }
 
-  async function python(source, input) {
-    const py = await loadPyodide({
+  function preparePython() {
+    return loadPyodide({
       indexURL: baseUrl,
       jsglobals: Object.create(null),
       stdout: () => {},
       stderr: () => {},
     })
+  }
+  async function python(source, input, py) {
     py.globals.set('_source', source)
     py.globals.set('_input', input)
     const result = py.runPython(`
@@ -190,8 +194,11 @@ run_program()
       if (source == null) return
     }
     const lines = input.split('\n')
+    // A final newline ends a line. Preserve blank lines inside the input.
+    if (lines.at(-1) === '') lines.pop()
+    let nextLine = 0
     self.stdin = input
-    self.readline = () => lines.shift()
+    self.readline = () => lines[nextLine++]
     let stdout = '',
       stderr = ''
     const format = (values) =>
@@ -267,7 +274,11 @@ run_program()
     }
   }
   self.onmessage = async ({ data }) => {
-    const { lang, assets, source, input } = data
+    const { lang, assets, replay } = data
+    self.retainBinary = (bytes, fileName) => {
+      if (!replay && bytes?.byteLength > 0 && bytes.byteLength <= 8388608)
+        send({ type: 'compiled', bytes: new Uint8Array(bytes), fileName })
+    }
     self.fetch = async (path) => {
       const name = String(path.url ?? path)
         .split('/')
@@ -283,18 +294,63 @@ run_program()
       })
     }
     try {
-      if (lang === 'java') {
-        self.sourceFile = data.mainClass + '.java'
-        self.onmessage = javaWorker
-        await javaWorker({ data: { cmd: 'init', baseUrl } })
-      } else if (lang === 'c' || lang === 'cpp')
-        await native(lang, source, input)
-      else if (lang === 'py') await python(source, input)
-      else if (lang === 'sql')
-        await sql(source, assets['sql-wasm-browser.wasm'])
-      else await script(lang, source, input, assets['ts-libs.json'])
+      if (replay) {
+        self.onmessage = async ({ data: { binary, input } }) => {
+          try {
+            if (lang === 'java') {
+              const result = await self.runBinary(binary.bytes, input)
+              send({
+                type: 'result',
+                ...result,
+                ok: result.error == null,
+                exitCode: result.error ? 1 : 0,
+              })
+            } else {
+              const result = await self.runBinary(
+                { ...binary, target: 'wasm32-wasi', format: 'wasi-core-wasm' },
+                { args: [], input },
+              )
+              finish(
+                result.exitCode ? 'Runtime error' : 'Finished',
+                result.stdout,
+                result.stderr,
+                result.exitCode,
+              )
+            }
+          } catch (e) {
+            finish('Runtime error', '', String(e))
+          }
+        }
+        send({ type: 'initialized' })
+        return
+      }
+      const runtime =
+        lang === 'py'
+          ? await preparePython()
+          : lang === 'c' || lang === 'cpp'
+            ? await prepareNative(lang)
+            : null
+      if (lang === 'java') await javaWorker({ data: { cmd: 'init', baseUrl } })
+      self.onmessage = async ({
+        data: { source, input, sourceFile, mainClass },
+      }) => {
+        try {
+          if (lang === 'java') {
+            self.sourceFile = sourceFile
+            await javaWorker({ data: { cmd: 'run', source, input, mainClass } })
+          } else if (lang === 'cpp' || lang === 'c')
+            await native(lang, source, input, runtime)
+          else if (lang === 'py') await python(source, input, runtime)
+          else if (lang === 'sql')
+            await sql(source, assets['sql-wasm-browser.wasm'])
+          else await script(lang, source, input, assets['ts-libs.json'])
+        } catch (e) {
+          finish('Runner error', '', String(e))
+        }
+      }
+      if (lang !== 'java') send({ type: 'initialized' })
     } catch (e) {
-      finish('Runner error', '', String(e))
+      send({ type: 'init-error', error: String(e) })
     }
   }
 })()

@@ -1,7 +1,8 @@
 import { sourceExtensions, sourceLanguage, languages } from './diagnostics'
-import React, { useRef, useEffect, useState } from 'react'
+import React, { useRef, useLayoutEffect, useState } from 'react'
 import {
   ArrowLeft,
+  Check,
   X,
   ArrowRight,
   FileUp,
@@ -10,12 +11,11 @@ import {
   LoaderCircle,
 } from 'lucide-react'
 import { readSources, makeDocument } from './review'
-import { parseHistory, csv, fromCF } from './data'
-import { loadHistory } from './codeforces'
+import { parseHistory, csv } from './data'
 import { save } from './views'
-export function Modal({ title, children, wide, back, hide, close }) {
+export function Modal({ access, title, children, wide, back, hide, close }) {
   const ref = useRef()
-  useEffect(() => {
+  useLayoutEffect(() => {
     const dialog = ref.current
     dialog.showModal()
     document.body.style.overflow = 'hidden'
@@ -26,8 +26,9 @@ export function Modal({ title, children, wide, back, hide, close }) {
   }, [])
   return (
     <dialog
-      aria-label={title}
-      className={wide ? 'wide' : ''}
+      aria-label={access ? undefined : title}
+      aria-labelledby={access ? 'access-title' : undefined}
+      className={access ? 'access-dialog' : wide ? 'wide' : ''}
       ref={ref}
       onCancel={(e) => {
         e.preventDefault()
@@ -38,19 +39,21 @@ export function Modal({ title, children, wide, back, hide, close }) {
       }}
     >
       <div>
-        <div className="dialogtitle spread">
-          <h2>
-            {back && (
-              <button className="icon" aria-label="Back" onClick={hide}>
-                <ArrowLeft />
-              </button>
-            )}
-            {title}
-          </h2>
-          <button className="icon" aria-label="Close" onClick={close}>
-            <X />
-          </button>
-        </div>
+        {!access && (
+          <div className="dialogtitle spread">
+            <h2>
+              {back && (
+                <button className="icon" aria-label="Back" onClick={hide}>
+                  <ArrowLeft />
+                </button>
+              )}
+              {title}
+            </h2>
+            <button className="icon" aria-label="Close" onClick={close}>
+              <X />
+            </button>
+          </div>
+        )}
         <div className="dialogbody">{children}</div>
       </div>
     </dialog>
@@ -93,21 +96,42 @@ const exampleHistory = {
     },
   ],
 }
-export function Import({ replace, profile, add, preset }) {
+// React Bits Stepper, with native list semantics and Lucide in place of Hugeicons.
+function ImportStepper({ current }) {
+  return (
+    <ol className="stepper" aria-label="Import progress">
+      {['Source', 'Preview', 'Import'].map((title, index) => {
+        const status =
+          index < current
+            ? 'complete'
+            : index === current
+              ? 'active'
+              : 'upcoming'
+        return (
+          <li
+            key={title}
+            data-status={status}
+            aria-current={status === 'active' ? 'step' : undefined}
+          >
+            <span className="stepper__badge" aria-hidden="true">
+              {status === 'complete' ? <Check size={14} /> : index + 1}
+            </span>
+            {title}
+          </li>
+        )
+      })}
+    </ol>
+  )
+}
+export function Import({ replace, profile, add }) {
   const [isSource, setSource] = useState(false)
-  const [file, set] = useState(0),
+  const [file, set] = useState(1),
     [error, warn] = useState(''),
-    [handle, type] = useState(preset || ''),
     [busy, wait] = useState(false),
     [pending, stage] = useState(null)
-  const [count, progress] = useState(0)
-  const controller = useRef(new AbortController())
-  useEffect(() => () => controller.current.abort(), [])
-  useEffect(() => {
-    if (preset) submit()
-  }, [])
   async function submit(e) {
     e?.preventDefault()
+    if (!file) return warn('Use a local history file in guest mode.')
     warn('')
     wait(true)
     try {
@@ -127,51 +151,34 @@ export function Import({ replace, profile, add, preset }) {
           /\.json$/i.test(f.name),
         )
         stage({ data, profile: handle ? '@' + handle : f.name })
-      } else {
-        controller.current = new AbortController()
-        progress(0)
-        const payload = await loadHistory(
-          handle.trim(),
-          controller.current.signal,
-          progress,
-        )
-        stage({ profile: '@' + handle.trim(), data: fromCF(payload) })
       }
     } catch (err) {
-      if (err.name === 'AbortError') {
-        warn('Import cancelled. No changes saved.')
-        return
-      }
-      warn(
-        file
-          ? err.message
-          : 'Check the handle or try again later. ' +
-              (err.message || 'Codeforces unavailable.'),
-      )
+      warn(err.message)
     } finally {
       wait(false)
     }
   }
+  const contests = pending
+    ? new Set(pending.data.map((x) => x.contest).filter(Boolean)).size
+    : 0
   return pending ? (
     <div className="stack">
+      {<ImportStepper current={1} />}
       <h3>{pending.profile}</h3>
       <p>
-        {count === 25000 && !file && 'Reached the 25,000-record limit. '}Ready
-        to analyze {pending.data.length} submissions across{' '}
-        {new Set(pending.data.map((x) => x.contest).filter(Boolean)).size}{' '}
-        contests. {pending.data.filter((x) => x.verdict === 'AC').length}{' '}
-        accepted · {pending.data.filter((x) => x.verdict !== 'AC').length}{' '}
-        unsuccessful.
+        Ready to analyze {pending.data.length}{' '}
+        {pending.data.length === 1 ? 'submission' : 'submissions'} across{' '}
+        {contests} {contests === 1 ? 'contest' : 'contests'}.{' '}
+        {pending.data.filter((x) => x.verdict === 'AC').length} accepted ·{' '}
+        {pending.data.filter((x) => x.verdict !== 'AC').length} unsuccessful.
       </p>
       <p>
-        {preset
-          ? 'This temporary preview keeps your profile separate.'
-          : 'New submissions will be added to ' +
-            profile +
-            '. Existing notes and goals are kept.'}
+        {'New submissions will be added to ' +
+          profile +
+          '. Existing notes and goals are kept.'}
       </p>
       <button className="btn primary" onClick={() => replace(pending)}>
-        {preset ? 'Open public preview' : 'Import and analyze'} <ArrowRight />
+        Import and analyze <ArrowRight />
       </button>
       <button className="btn" onClick={() => stage(null)}>
         Back
@@ -179,26 +186,26 @@ export function Import({ replace, profile, add, preset }) {
     </div>
   ) : (
     <form onSubmit={submit} className="stack" aria-busy={busy}>
-      {!preset && (
-        <div className="tabs importtabs">
-          {['Codeforces', 'CSV / JSON', 'Code files'].map((t, i) => (
-            <button
-              key={t}
-              type="button"
-              disabled={busy}
-              aria-pressed={file === i}
-              className={file === i ? 'active' : ''}
-              onClick={() => {
-                set(i)
-                setSource(false)
-                warn('')
-              }}
-            >
-              {t}
-            </button>
-          ))}
-        </div>
-      )}
+      {file !== 2 && !isSource && <ImportStepper current={0} />}
+      <div className="tabs importtabs">
+        {['Codeforces', 'CSV / JSON', 'Code files'].map((t, i) => (
+          <button
+            key={t}
+            type="button"
+            disabled={busy || i === 0}
+            aria-pressed={file === i}
+            className={file === i ? 'active' : ''}
+            onClick={() => {
+              set(i)
+              setSource(false)
+              warn('')
+            }}
+          >
+            {t}
+          </button>
+        ))}
+      </div>
+      <p>Guest mode uses local files. Codeforces handle lookup is offline.</p>
       {file === 2 ? (
         <div className="stack" key="code">
           <label className="drop">
@@ -244,7 +251,7 @@ export function Import({ replace, profile, add, preset }) {
           </label>
           <p>
             Upload a CSV or JSON list with date, problem and verdict, or a JSON
-            object with contests and submissions. CodeTrace matches contest IDs
+            object with contests and submissions. BugLens matches contest IDs
             and uses start_time plus minutes_from_start to date each attempt.
           </p>
           <p>
@@ -258,7 +265,7 @@ export function Import({ replace, profile, add, preset }) {
               onClick={() =>
                 save(
                   JSON.stringify(exampleHistory, null, 2),
-                  'codetrace-example.json',
+                  'buglens-example.json',
                   'application/json',
                 )
               }
@@ -279,7 +286,7 @@ export function Import({ replace, profile, add, preset }) {
                       topic: 'Math',
                     },
                   ]),
-                  'codetrace-example.csv',
+                  'buglens-example.csv',
                 )
               }
             >
@@ -288,48 +295,11 @@ export function Import({ replace, profile, add, preset }) {
             </button>
           </div>
         </>
-      ) : (
-        <>
-          <label>
-            Codeforces handle
-            <input
-              required
-              placeholder="e.g. tourist"
-              value={handle}
-              disabled={busy}
-              onChange={(e) => type(e.target.value)}
-              maxLength="32"
-              pattern="[a-zA-Z0-9_.\-]+"
-            />
-          </label>
-          <p>
-            Analyze up to 25,000 recent public submissions from completed rounds
-            and practice. Public verdicts may need review notes for accurate
-            classification.{' '}
-            {location.protocol === 'file:' &&
-              'Use the local server for reliable Codeforces access. File imports work offline.'}
-          </p>
-        </>
-      )}
+      ) : null}
       {error && (
         <p className="bad" role="alert">
           {error}
         </p>
-      )}
-      {busy && file === 0 && (
-        <div className="spread">
-          <span role="status">
-            {count.toLocaleString('en-US')} public records received · up to
-            25,000
-          </span>
-          <button
-            type="button"
-            className="btn"
-            onClick={() => controller.current.abort()}
-          >
-            Cancel import
-          </button>
-        </div>
       )}
       <button className="btn primary" disabled={busy}>
         {busy ? (

@@ -1,3 +1,4 @@
+import { SpotlightCard } from './overview'
 import { strategy } from './strategy.js'
 import React from 'react'
 import { group, percent, avg, Sample } from './analytics'
@@ -50,7 +51,7 @@ export function RatingTimeline({ rounds, ctx }) {
   }))
   const open = (r) => ctx.show({ kind: 'round', name: r.name })
   return (
-    <section className="panel ratings">
+    <SpotlightCard className="ratings">
       <div className="spread">
         <h2>Rating timeline</h2>
         <small>{rated.length} rated rounds</small>
@@ -97,7 +98,9 @@ export function RatingTimeline({ rounds, ctx }) {
                   style={{
                     left: x + '%',
                     top: y + '%',
-                    color: r.dominant?.color || 'var(--success)',
+                    color: r.dominant
+                      ? 'var(--cause-' + types.indexOf(r.dominant) + ')'
+                      : 'var(--success)',
                   }}
                   title={
                     r.name +
@@ -139,7 +142,7 @@ export function RatingTimeline({ rounds, ctx }) {
           ))}
         </>
       )}
-    </section>
+    </SpotlightCard>
   )
 }
 export function RoundFacts({ round }) {
@@ -174,7 +177,7 @@ export function RoundFacts({ round }) {
 export function Strategy({ round, history }) {
   const plan = strategy(round, history)
   return (
-    <section className="panel strategy">
+    <SpotlightCard className="strategy">
       <h2>Strategy &amp; upsolves</h2>
       <p>{round.name}</p>
       <p>
@@ -208,6 +211,6 @@ export function Strategy({ round, history }) {
       <small>
         Only recorded attempts count. Follow-up includes all saved practice.
       </small>
-    </section>
+    </SpotlightCard>
   )
 }

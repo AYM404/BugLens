@@ -4,6 +4,14 @@ export function streamEdits(doc) {
   const tokens =
     /\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|(?:u8|u|U|L)?R"([^()\s\\]{0,16})\([\s\S]*?\)\1"|(?:u8|u|U|L)?"(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])*'?|[a-zA-Z_]\w*|\d[\w.]*|::|<<|>>|->|\S/g
   const edits = []
+  const locals = new Set(
+    Array.from(
+      doc.matchAll(
+        /\b(?:int|char|double|long|float|auto|bool|short|unsigned|size_t)\s+(w?(?:cin|cout|cerr|clog))\b/g,
+      ),
+      (m) => m[1],
+    ),
+  )
   let stream, last, before, operand, active
   for (const m of doc.matchAll(tokens)) {
     if (edits.length >= 100) break
@@ -58,6 +66,7 @@ export function streamEdits(doc) {
     }
     if (
       /^(?:w?(?:cin|cout|cerr|clog))$/.test(t) &&
+      (!locals.has(t) || last?.[0] === '::') &&
       !['.', '->', 'using'].includes(last?.[0]) &&
       (!last ||
         /^(?:;|[{}():]|else|<<|>>)$/.test(last[0]) ||

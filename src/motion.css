@@ -1,0 +1,123 @@
+.access .remember-note {
+  color: var(--sub);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.access button:disabled,
+.access input:disabled {
+  opacity: 1;
+  cursor: not-allowed;
+  color: var(--muted);
+}
+.access .btn.primary:disabled {
+  color: var(--sub);
+  background: var(--raised);
+  border-color: var(--edge);
+}
+.access input:disabled::placeholder {
+  color: var(--muted);
+}
+.access button:disabled:hover {
+  filter: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .btn:not(:disabled),
+  .icon:not(:disabled),
+  .guestlink {
+    transition:
+      scale 155ms var(--ease),
+      background-color 140ms,
+      color 140ms,
+      border-color 140ms;
+  }
+  .btn:not(:disabled):active,
+  .icon:not(:disabled):active,
+  .guestlink:active {
+    scale: 0.972;
+    transition-duration: 65ms;
+  }
+  .findings .tabs {
+    position: relative;
+    isolation: isolate;
+  }
+  .findings .tabs::before {
+    content: '';
+    position: absolute;
+    pointer-events: none;
+    z-index: -1;
+    inset: 4px auto 4px 4px;
+    width: calc(50% - 7px);
+    border-radius: 6px;
+    background: var(--hover);
+    transition: translate 215ms var(--ease);
+  }
+  .findings .tabs:has(button:last-child.active)::before {
+    translate: calc(100% + 6px) 0;
+  }
+  .findings .tabs .active {
+    background: transparent;
+  }
+  .findings .issues {
+    animation: arrive 175ms var(--ease);
+    --offset: -6px;
+  }
+  .findings .tabs:has(button:last-child.active) + .issues {
+    --offset: 6px;
+  }
+  .access .digits,
+  .access .entry,
+  .access .policy,
+  .access .secret svg:last-child,
+  .access [role='status']:not(:empty) {
+    animation: arrive 190ms var(--ease);
+  }
+  .access .entry {
+    --offset: -6px;
+  }
+  .dropzone,
+  dialog[open] {
+    animation: open-panel 215ms var(--ease);
+  }
+  .codepanel:has(.cm-editor[data-history='undo']) .icon[aria-label='Undo'] svg {
+    animation: turn 240ms var(--ease);
+  }
+  .codepanel:has(.cm-editor[data-history='redo']) .icon[aria-label='Redo'] svg {
+    animation: turn 240ms var(--ease);
+    --angle: -35deg;
+  }
+  @keyframes arrive {
+    from {
+      opacity: 0.6;
+      translate: var(--offset, 6px) 0;
+    }
+  }
+  @keyframes open-panel {
+    from {
+      opacity: 0.68;
+      scale: 0.985;
+    }
+  }
+  @keyframes turn {
+    from {
+      rotate: var(--angle, 35deg);
+      scale: 0.83;
+    }
+  }
+}
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .guestlink svg,
+  .access .btn.primary svg {
+    transition: translate 180ms var(--ease);
+  }
+  .guestlink:hover svg,
+  .access .btn.primary:enabled:hover svg {
+    translate: 3px 0;
+  }
+  .access-dialog .access {
+    background: radial-gradient(
+      190px at var(--x, -300px) var(--y, -300px),
+      light-dark(#ffffff65, #ffffff0a),
+      transparent
+    );
+  }
+}

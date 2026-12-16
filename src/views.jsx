@@ -1,8 +1,8 @@
+import { CountUp, SpotlightCard } from './overview'
 import React, { useState } from 'react'
 import { DNA } from './dna'
 import { NextUp, training } from './training'
 import { strategy, practiceIndex } from './strategy.js'
-import { Strategy, RatingTimeline, RoundFacts } from './rounds'
 import { explainAttempt } from './diagnostics'
 import {
   Search,
@@ -20,6 +20,8 @@ import {
   ChartNoAxesCombined,
   Download,
   AlertTriangle,
+  Check,
+  X,
 } from 'lucide-react'
 import { fmt, types, verdicts, evidence, tagsOf } from './data'
 import {
@@ -29,13 +31,11 @@ import {
   confidence,
   unique,
   percent,
-  summary,
   pressure,
   levels,
   contestStats,
   patterns,
   insights,
-  duration,
   stats,
 } from './analytics'
 import { InfoTip, Menu, Breakdown } from './charts'
@@ -95,7 +95,7 @@ export function PatternTable({ ctx, all = false }) {
   const { rows, go, show } = ctx
   const pats = patterns(rows).filter((p) => p.problems > 1 && p.type !== 5)
   return (
-    <section className="panel table patterns">
+    <SpotlightCard className="table patterns">
       <div className="spread">
         <h2>
           Recurring mistakes{' '}
@@ -130,7 +130,12 @@ export function PatternTable({ ctx, all = false }) {
             onClick={() => show({ kind: 'pattern', name: p.name })}
           >
             <span className="withicon">
-              <span className="tile" style={{ '--tone': types[p.type].color }}>
+              <span
+                className="tile"
+                style={{
+                  '--tone': 'var(--cause-' + p.type + ')',
+                }}
+              >
                 <Icon size={17} />
               </span>
               <span>
@@ -159,14 +164,14 @@ export function PatternTable({ ctx, all = false }) {
           </button>
         )
       })}
-    </section>
+    </SpotlightCard>
   )
 }
 export function Distribution({ ctx, kind, data = ctx.rows }) {
   const time = kind === 'time'
   const groups = time ? pressure(data) : levels(data)
   return (
-    <section className="panel distribution">
+    <SpotlightCard className="distribution">
       <h2>
         {time ? 'Accuracy under time pressure' : 'Solve rate by difficulty'}{' '}
         <InfoTip>
@@ -225,7 +230,7 @@ export function Distribution({ ctx, kind, data = ctx.rows }) {
             : undefined}
         </Empty>
       )}
-    </section>
+    </SpotlightCard>
   )
 }
 export function Submissions({
@@ -248,7 +253,7 @@ export function Submissions({
     )
     .reverse()
   return (
-    <section className="panel table submissions">
+    <SpotlightCard className="table submissions">
       <div className="spread">
         <h2>
           {title} <span className="subcount">{data.length}</span>
@@ -308,6 +313,11 @@ export function Submissions({
               )}
             </span>
             <span title={x.reason} className={x.ok ? 'good' : 'bad'}>
+              {x.ok ? (
+                <Check size={14} aria-hidden="true" />
+              ) : (
+                <X size={14} aria-hidden="true" />
+              )}{' '}
               {evidence(x)}
             </span>
             <span>
@@ -327,7 +337,7 @@ export function Submissions({
           </button>
         )}
       />
-    </section>
+    </SpotlightCard>
   )
 }
 function Recurrence({ ctx }) {
@@ -344,7 +354,7 @@ function Recurrence({ ctx }) {
     .sort((x, y) => y.total - x.total)
   if (!cats.length) return null
   return (
-    <section className="panel matrix">
+    <SpotlightCard className="matrix">
       <div className="spread">
         <h2>
           Cross-contest patterns{' '}
@@ -376,10 +386,8 @@ function Recurrence({ ctx }) {
       <div className="matrixscroll">
         <div
           style={{
-            minWidth: 245 + visible.length * 56,
-            display: 'grid',
-            gridTemplateColumns:
-              '157px repeat(' + visible.length + ',minmax(48px,1fr)) 68px',
+            '--rounds': visible.length,
+            '--categories': cats.length,
           }}
         >
           <small>Category</small>
@@ -404,8 +412,7 @@ function Recurrence({ ctx }) {
                     className="cell"
                     key={r.name}
                     style={{
-                      '--tone': c.color,
-                      '--amount': Math.min(60, 10 + a.length * 8) + '%',
+                      '--intensity': Math.min(245, 118 + a.length * 26),
                     }}
                     title={name + ' · ' + a.length + ' failed'}
                     aria-label={name + ' · ' + a.length + ' failed'}
@@ -425,7 +432,7 @@ function Recurrence({ ctx }) {
           ))}
         </div>
       </div>
-    </section>
+    </SpotlightCard>
   )
 }
 
@@ -470,7 +477,7 @@ export function Mistakes({ ctx }) {
       <Recurrence ctx={ctx} />
       <div className="halves">
         <Distribution ctx={ctx} />
-        <section className="panel distribution">
+        <SpotlightCard className="distribution">
           <h2>Most affected topics</h2>
           {byTag(s.loss)
             .slice(0, 5)
@@ -507,139 +514,29 @@ export function Mistakes({ ctx }) {
               )
             })}
           {!s.failed && <Empty>No unsuccessful attempts.</Empty>}
-        </section>
+        </SpotlightCard>
       </div>
       <Submissions ctx={ctx} rows={rows} filter={-3} />
     </>
   )
 }
-export function SmallStats({ items, n }) {
+export function SmallStats({ items, n, animate }) {
   return (
-    <section className="panel smallstats">
+    <SpotlightCard className="smallstats">
       {items.map(([title, value, sample = n]) => (
         <div key={title}>
           <small>{title}</small>
-          <strong>{value}</strong>
+          <strong>
+            {animate && typeof value === 'number' ? (
+              <CountUp inline to={value} />
+            ) : (
+              value
+            )}
+          </strong>
           <Sample n={sample} />
         </div>
       ))}
-    </section>
-  )
-}
-export function Contests({ ctx }) {
-  const rows = ctx.rows.filter((r) => r.contest)
-  const rounds = contestStats(rows)
-  const sum = summary(rows)
-  const [select, set] = useState(null)
-  if (!rounds.length)
-    return (
-      <section className="panel">
-        <Empty>No completed contests in this period.</Empty>
-      </section>
-    )
-  const focus = rounds.find((x) => x.name === select) || rounds[0]
-  return (
-    <>
-      <SmallStats
-        n={rows.length}
-        items={[
-          ['Completed contests', rounds.length],
-          ['Problems solved', sum.solved + ' / ' + sum.attempted],
-          ['Retries', sum.retries],
-          ['Left unsolved', sum.abandoned],
-        ]}
-      />
-      <div className="halves">
-        <section className="panel consistency">
-          <h2>
-            Contest consistency{' '}
-            <InfoTip>
-              Percentage of attempted problems solved in each contest. Select a
-              bar to inspect the round.
-            </InfoTip>
-          </h2>
-          <div className="vertical">
-            {rounds
-              .slice(0, 40)
-              .reverse()
-              .map((r) => (
-                <button
-                  aria-pressed={focus === r}
-                  title={
-                    r.name + ' · ' + r.solved + '/' + r.attempted + ' solved'
-                  }
-                  key={r.name}
-                  className={focus === r ? 'selected' : ''}
-                  onClick={() => set(r.name)}
-                >
-                  <span
-                    style={{
-                      height: Math.max(2, percent(r.solved, r.attempted)) + '%',
-                    }}
-                  />
-                </button>
-              ))}
-          </div>
-          <div className="spread">
-            <small>{fmt(rounds[Math.min(39, rounds.length - 1)].day)}</small>
-            <small>{fmt(rounds[0].day)}</small>
-          </div>
-          <button
-            className="roundfocus spread"
-            onClick={() => ctx.show({ kind: 'round', name: focus.name })}
-          >
-            <span>
-              {focus.name}
-              <small>
-                {focus.solved}/{focus.attempted} solved · {focus.errors}{' '}
-                mistakes
-              </small>
-            </span>
-            <ChevronRight size={18} />
-          </button>
-        </section>
-        <Distribution ctx={ctx} kind="time" />
-      </div>
-      <Strategy round={focus} history={ctx.history} />
-      <RatingTimeline rounds={rounds} ctx={ctx} />
-      <section className="panel table">
-        <div className="spread">
-          <h2>Contest history</h2>
-        </div>
-        <div className="grid roundrow labels">
-          <span>Contest</span>
-          <span>Solved</span>
-          <span>Retries</span>
-          <span>Failed</span>
-          <span>Unsolved</span>
-          <span />
-        </div>
-        <Page
-          data={rounds}
-          render={(r) => (
-            <button
-              className="grid roundrow item"
-              key={r.name}
-              onClick={() => ctx.show({ kind: 'round', name: r.name })}
-            >
-              <span>
-                {r.name}
-                <Sample n={r.rows.length} />
-                <small>{fmt(r.day, true)}</small>
-                <RoundFacts round={r} />
-              </span>
-              <span>
-                {r.solved} / {r.attempted}
-              </span>
-              <span>{r.retries}</span>
-              <span>{r.errors}</span>
-              <span>{r.abandoned}</span>
-              <ChevronRight size={16} />
-            </button>
-          )}
-        />
-      </section>
-    </>
+    </SpotlightCard>
   )
 }
 export function Practice({ ctx }) {
@@ -651,17 +548,35 @@ export function Practice({ ctx }) {
   return (
     <>
       <SmallStats
+        animate
         n={rows.length}
         items={[
           ['Practice submissions', rows.length],
           ['Problems solved', s.solved],
-          ['Acceptance rate', rows.length ? s.acceptance + '%' : '—'],
-          ['Avg. solve time', duration(s.time), s.timed],
+          [
+            'Acceptance rate',
+            <CountUp
+              inline
+              to={rows.length ? s.acceptance : null}
+              unit="acceptance"
+            />,
+          ],
+          [
+            'Avg. solve time',
+            s.time == null ? (
+              '—'
+            ) : (
+              <>
+                <CountUp inline to={Math.round(s.time)} />m
+              </>
+            ),
+            s.timed,
+          ],
         ]}
       />
       <div className="halves">
         <Distribution ctx={ctx} data={rows} />
-        <section className="panel table queue">
+        <SpotlightCard className="table queue">
           <div className="spread">
             <h2>
               Retry queue{' '}
@@ -693,7 +608,7 @@ export function Practice({ ctx }) {
               </button>
             )}
           />
-        </section>
+        </SpotlightCard>
       </div>
       <Submissions ctx={ctx} rows={rows} title="Practice submissions" />
     </>
@@ -715,7 +630,7 @@ export function Report({ ctx }) {
   const text = () => {
     const report = document.querySelector('.report')
     return [
-      'CodeTrace · Diagnostic report',
+      'BugLens · Diagnostic report',
       report.querySelector('.reporttop p').innerText,
       ...Array.from(report.querySelectorAll('.smallstats>div'), (d) =>
         d.innerText.replace('\n', '  '),
@@ -738,7 +653,7 @@ export function Report({ ctx }) {
         <div className="tools">
           <button
             className="btn"
-            onClick={() => save(text(), 'CodeTrace-report.txt', 'text/plain')}
+            onClick={() => save(text(), 'BugLens-report.txt', 'text/plain')}
           >
             <Download />
             Download
@@ -768,7 +683,7 @@ export function Report({ ctx }) {
           ],
         ]}
       />
-      <section className="panel reportblock">
+      <SpotlightCard className="reportblock">
         <h2>
           <ChartNoAxesCombined />
           Performance findings
@@ -787,8 +702,8 @@ export function Report({ ctx }) {
             </p>
           </article>
         ))}
-      </section>
-      <section className="panel reportblock">
+      </SpotlightCard>
+      <SpotlightCard className="reportblock">
         <h2>
           <AlertTriangle />
           Recurring patterns
@@ -823,9 +738,9 @@ export function Report({ ctx }) {
           Categories are based on notes, code comparisons, test clues, verdicts
           and manual review. Associations do not prove causation.
         </p>
-      </section>
+      </SpotlightCard>
       {s.loss.some((x) => x.source) && (
-        <section className="panel reportblock">
+        <SpotlightCard className="reportblock">
           <h2>
             <CodeXml />
             Submission evidence
@@ -855,9 +770,9 @@ export function Report({ ctx }) {
             Shows up to 10 recent failed attempts with source code. Review the
             original and accepted code in Mistakes.
           </p>
-        </section>
+        </SpotlightCard>
       )}
-      <section className="panel reportblock">
+      <SpotlightCard className="reportblock">
         <h2>
           <Target />
           Weekly improvement plan{' '}
@@ -875,7 +790,7 @@ export function Report({ ctx }) {
             <span>{g}</span>
           </label>
         ))}
-      </section>
+      </SpotlightCard>
       <NextUp plan={plan} history={ctx.history} />
     </div>
   )

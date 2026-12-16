@@ -1,0 +1,358 @@
+/* The preview uses only system colors, local fonts and original CSS. */
+.cookie {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 12px var(--gutter) 0;
+  padding: 10px 14px;
+  background: var(--card);
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  color: var(--sub);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.cookie span {
+  flex: 1 1 260px;
+}
+.textbutton,
+.guestlink {
+  color: var(--white);
+  font-size: 13px;
+  line-height: 1.65;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--muted);
+}
+.textbutton:hover,
+.guestlink:hover {
+  text-decoration-color: currentColor;
+}
+.access-dialog::backdrop {
+  background:
+    radial-gradient(
+      circle at 50% 48%,
+      transparent calc(45vmin - 1px),
+      light-dark(#52607517, #eff4ff11) 45vmin,
+      transparent calc(45vmin + 1px)
+    ),
+    radial-gradient(
+      circle at 50% 48%,
+      transparent calc(53vmin - 1px),
+      light-dark(#5260750e, #eff4ff09) 53vmin,
+      transparent calc(53vmin + 1px)
+    ),
+    radial-gradient(
+      ellipse at 38% 20%,
+      light-dark(#ffffff7d, #abbcd022),
+      transparent 40%
+    ),
+    radial-gradient(
+      ellipse at 48% 45%,
+      light-dark(#f8fbff, #36393e) 0%,
+      light-dark(#e9edf2, #151619) 50%,
+      light-dark(#dadee4, #08090a) 85%
+    );
+  backdrop-filter: none;
+}
+dialog.access-dialog {
+  width: min(436px, calc(100% - 24px));
+  max-width: none;
+  max-height: calc(100dvh - 24px);
+  border: 1px solid light-dark(#fff, #ffffff40);
+  border-radius: 24px;
+  background:
+    linear-gradient(
+      144deg,
+      light-dark(#ffffffec, #ffffff1c),
+      transparent 34%,
+      transparent 70%,
+      light-dark(#ffffff1f, #ffffff08)
+    ),
+    light-dark(#f8faffc9, #141518dc);
+  backdrop-filter: blur(18px);
+  box-shadow:
+    inset 0 1px 0 #ffffff35,
+    0 26px 85px light-dark(#14203326, #0008),
+    0 1px 3px #0001;
+}
+.access-dialog .dialogbody {
+  padding: 0;
+}
+.access {
+  padding: 28px 32px 24px;
+  display: grid;
+  gap: 17px;
+  grid-template-columns: minmax(0, 1fr);
+  color: var(--white);
+}
+.accessbrand .brand {
+  font-size: 19px;
+  gap: 9px;
+  display: inline-flex;
+  align-items: center;
+  font-weight: 650;
+}
+.accessbrand svg {
+  width: 21px;
+  height: 21px;
+}
+.accessbrand .icon {
+  border-radius: 50%;
+  width: 32px;
+  height: 32px;
+  color: var(--sub);
+}
+.accessheading {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 6px 0 -8px;
+  flex-wrap: wrap;
+}
+.accessheading .textbutton {
+  margin-left: auto;
+  font-weight: 550;
+  min-height: 32px;
+}
+.settings-list .account-name {
+  overflow-wrap: anywhere;
+}
+.accessheading h2 {
+  font: 600 32px/1.15 var(--display);
+  letter-spacing: -0.05em;
+  margin: 0;
+}
+.accessheading h2:focus {
+  outline: none;
+}
+.accessheading small {
+  color: var(--sub);
+  font: 11px var(--mono);
+  border: 1px solid light-dark(#9ea4ab, #62666b);
+  padding: 4px 7px;
+  border-radius: 6px;
+}
+.access .entry:not([hidden]) {
+  display: grid;
+  gap: 15px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.dialogbody .access p {
+  color: light-dark(#393e46, #c5c8ce);
+  line-height: 1.5;
+  font-size: 13px;
+}
+.access label,
+.access legend {
+  font-weight: 500;
+  color: var(--white);
+  font-size: 13px;
+}
+.access .entryfield {
+  position: relative;
+  display: block;
+  margin-top: 7px;
+}
+.access .entryfield.secret {
+  margin-top: -8px;
+}
+.access .entryfield > svg,
+.access .entryfield .icon {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--sub);
+}
+.access .entryfield > svg {
+  left: 14px;
+  pointer-events: none;
+}
+.access .entryfield svg {
+  width: 17px;
+  height: 17px;
+}
+.access .entryfield .icon {
+  right: 5px;
+}
+.access input:not([type='checkbox']) {
+  background: light-dark(#fff9, #07080a80);
+  color: var(--white);
+  border: 1px solid light-dark(#7b8088, #878d96);
+  margin: 0;
+  padding: 0 12px 0 42px;
+  height: 45px;
+  border-radius: 10px;
+  font-size: 15px;
+  font-weight: 400;
+}
+.access .secret input:not([type='checkbox']) {
+  padding-right: 44px;
+}
+.access input::placeholder {
+  color: light-dark(#5b6068, #a8adb5);
+}
+.access input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  flex: none;
+  padding: 0;
+}
+.options {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.options label,
+.agreement {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.agreement {
+  align-items: flex-start;
+  line-height: 1.6;
+  color: var(--sub);
+  font-size: 13px;
+}
+.agreement input[type='checkbox'] {
+  margin-top: 3px;
+}
+.agreement label,
+.options label {
+  color: var(--sub);
+  font-weight: 400;
+}
+.access .btn {
+  border-radius: 10px;
+  font-size: 14px;
+  width: 100%;
+  font-weight: 550;
+  height: auto;
+  min-height: 45px;
+  white-space: normal;
+  padding: 10px 8px;
+}
+.access .btn:not(.primary) {
+  background: light-dark(#fff7, #ffffff08);
+  border-color: light-dark(#777d85, #898e96);
+}
+.access .btn:not(.primary):hover {
+  background: var(--hover);
+}
+.access .btn.primary {
+  background: linear-gradient(
+    180deg,
+    light-dark(#292b30, #fff),
+    light-dark(#101114, #d5d9df)
+  );
+  border: 1px solid light-dark(#111, #fff);
+  color: light-dark(white, #101114);
+  box-shadow: 0 2px 6px #0002;
+}
+.access .btn.primary:hover {
+  filter: brightness(0.92);
+}
+.access .btn + .btn {
+  margin-top: -5px;
+}
+.access .guestlink {
+  padding: 17px 0 2px;
+  border-top: 1px solid light-dark(#c4c9cf, #404349);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 14px;
+  text-decoration: none;
+}
+.access .guestlink:hover {
+  text-decoration: underline;
+}
+.access [role='alert']:empty,
+.access [role='status']:empty {
+  display: none;
+}
+.access [role='alert'],
+.access [role='status'] {
+  font-size: 13px;
+  line-height: 1.5;
+}
+.access [role='alert'] {
+  border-left: 3px solid currentColor;
+  padding-left: 10px;
+  font-weight: 550;
+}
+.access .digits {
+  padding: 0;
+  border: 0;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 7px;
+  margin: 3px 0;
+  min-width: 0;
+}
+.digits legend {
+  margin-bottom: 10px;
+}
+.access .digits input:not([type='checkbox']) {
+  font: 22px var(--mono);
+  padding: 0;
+  text-align: center;
+  height: 54px;
+}
+.policy h3 {
+  font-size: 15px;
+  letter-spacing: -0.02em;
+}
+.policy p + h3 {
+  margin-top: 16px;
+}
+.privacydata .flex {
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.privacydata .btn {
+  white-space: normal;
+  height: auto;
+}
+@media (max-width: 520px) {
+  .access {
+    padding: 18px 19px;
+    gap: 14px;
+  }
+  .accessheading h2 {
+    font-size: 27px;
+  }
+  .access .entry:not([hidden]) {
+    gap: 13px;
+  }
+  .access input:not([type='checkbox']) {
+    font-size: 16px;
+  }
+  .access .digits {
+    gap: 5px;
+  }
+  .access .digits input:not([type='checkbox']) {
+    height: 45px;
+  }
+  .access .guestlink {
+    font-size: 13px;
+  }
+  .cookie {
+    gap: 7px 10px;
+    font-size: 12px;
+  }
+  .cookie span {
+    flex: 1 1 70%;
+  }
+  .cookie .btn {
+    margin-left: auto;
+  }
+}
+@media print {
+  .cookie {
+    display: none;
+  }
+}

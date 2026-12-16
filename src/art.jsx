@@ -1,18 +1,25 @@
 import React from 'react'
+import beetle from './beetle.png'
+
 export function Brand() {
   return (
     <span className="brand">
       <svg
-        width="37"
+        width="34"
         height="34"
-        viewBox="0 0 37 34"
+        viewBox="0 0 32 32"
         fill="currentColor"
         aria-hidden="true"
       >
-        <path d="M.5 17 10 4h7L7.6 17 17 30h-7zM19.5 4h7L36 17l-9.5 13h-7l9.4-13z" />
-        <path d="M19.5 10h5l-7.4 14h-5z" />
+        <path d="M8 1h3v3H8zm13 0h3v3h-3zM11 4h10v3h2v3H9V7h2zM6 12h9v18h-4v-2H8v-3H6zm11 0h9v13h-2v3h-3v2h-4z" />
+        <path
+          d="M2 8v5h5M2 26v-4h5m-7-5h7M30 8v5h-5m5 13v-4h-5m7-5h-7"
+          stroke="currentColor"
+          strokeWidth="2.6"
+          fill="none"
+        />
       </svg>
-      <span>CodeTrace</span>
+      <span>BugLens</span>
     </span>
   )
 }
@@ -31,67 +38,38 @@ export function Avatar({ profile }) {
   )
 }
 
-export function TraceStack() {
+export function LensArt() {
   return (
-    <svg
-      className="trace-art"
-      viewBox="0 0 460 270"
-      fill="none"
-      aria-hidden="true"
-    >
-      <defs>
-        <pattern id="pins" width="18" height="18" patternUnits="userSpaceOnUse">
-          <circle cx="9" cy="9" r="1" fill="#394052" />
-        </pattern>
-        <path
-          id="plate"
-          d="M120 95 Q110 89 120 83 L219 29 Q230 23 241 29 L340 83 Q350 89 340 95 L241 149 Q230 155 219 149Z"
+    <div className="specimen" aria-hidden="true">
+      <svg
+        viewBox="0 0 600 444"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth=".8"
+      >
+        <path opacity=".36" d="M10 222h580M300 0v444" strokeDasharray="3 6" />
+        <circle cx="300" cy="222" r="158" strokeOpacity=".35" />
+        <circle
+          cx="300"
+          cy="222"
+          r="197"
+          strokeDasharray="1 5"
+          strokeOpacity=".52"
         />
-      </defs>
-      <rect width="460" height="270" fill="url(#pins)" />
-      <g stroke="#495574" strokeLinejoin="round">
-        <path
-          d="M32 100L230 208 425 102M57 209l172-94 168 92M93 35l275 150M90 184L360 37"
-          strokeDasharray="4 5"
-        />
-        <path
-          stroke="#7798fc"
-          d="M18 147h41l91 50 80-43 79 43 76-42h56M67 66h38l46 25M303 94l63-35h36"
-        />
-        {[
-          [18, 147],
-          [441, 155],
-          [67, 66],
-          [402, 59],
-        ].map(([x, y]) => (
-          <circle
-            key={x}
-            cx={x}
-            cy={y}
-            r="4"
-            fill="#101421"
-            stroke="#86a6ff"
-            strokeWidth="2"
+        {Array.from({ length: 80 }, (_, i) => (
+          <path
+            key={i}
+            d={i % 5 ? 'M300 53v4' : 'M300 46v11'}
+            transform={'rotate(' + i * 4.5 + ' 300 222)'}
+            opacity={i % 5 ? 0.35 : 0.9}
           />
         ))}
-        {[76, 38, 0].map((y) => (
-          <g key={y} transform={'translate(0 ' + y + ')'}>
-            <use href="#plate" y="9" fill="#131927" />
-            <use
-              href="#plate"
-              fill={y ? '#1c263c' : '#263a71'}
-              stroke={y ? '#6080c7' : '#93b3ff'}
-              strokeWidth="1.5"
-            />
-            <path d="M134 112l18 10m5 3 6 3" stroke="#87a7ff" strokeWidth="3" />
-          </g>
-        ))}
         <path
-          d="M209 72l-31 17 31 17m42-34 31 17-31 17m-7-47-28 60"
-          stroke="#e2ebff"
-          strokeWidth="8"
+          d="M98 63h-12v12M502 63h12v12M98 381h-12v-12M502 381h12v-12M59 222h12m-6-6v12m464-6h12m-6-6v12"
+          strokeWidth="1.3"
         />
-      </g>
-    </svg>
+      </svg>
+      <img src={beetle} alt="" width="1200" height="888" />
+    </div>
   )
 }

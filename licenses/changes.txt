@@ -1,0 +1,1 @@
+BugLens adapts the bundled @live-codes Java and Clang JavaScript workers to retain compiled modules and use the selected Java source file name. See runtime-assets.js. Runtime binaries are supplied by their respective packages. Unmodified Pyodide v0.27.7 source is available at https://github.com/pyodide/pyodide/tree/0.27.7 under MPL 2.0.

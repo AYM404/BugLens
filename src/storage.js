@@ -28,6 +28,34 @@ export async function openWorkspace(
     profiles.put(p, p.key)
     meta.put(p.profile, 'name:' + p.key)
   }
+  // Only remove BugLens keys. Other applications may share this origin.
+  function legacyKeys() {
+    return Array.from({ length: legacy.length }, (_, i) =>
+      legacy.key(i),
+    ).filter(
+      (k) =>
+        [
+          'codetrace',
+          activeKey,
+          'codetrace:catalog',
+          'codetrace:email',
+        ].includes(k) || k?.startsWith('codetrace:profile:'),
+    )
+  }
+  let epoch = await read('meta', 'epoch')
+  async function erase() {
+    for (const k of legacyKeys()) legacy.removeItem(k)
+    const next = uid()
+    await transaction('readwrite', (profiles, meta) => {
+      profiles.clear()
+      meta.clear()
+      meta.put(true, 'migrated')
+      meta.put(next, 'epoch')
+    })
+    epoch = next
+  }
+  const expires = await read('meta', 'expires')
+  if (expires && expires <= Date.now()) await erase()
   if (!(await read('meta', 'migrated'))) {
     const old = []
     for (let i = 0; i < legacy.length; i++) {
@@ -53,14 +81,52 @@ export async function openWorkspace(
     })
   }
   return {
+    erase,
+    expires: expires > Date.now() ? expires : null,
+    async exportAll() {
+      const profiles = await transaction('readonly', (profiles) =>
+        profiles.getAll(),
+      )
+      return {
+        profiles,
+        expires: this.expires,
+        legacy: Object.fromEntries(
+          legacyKeys().map((k) => [k, legacy.getItem(k)]),
+        ),
+      }
+    },
+    async retain(days) {
+      if (![0, 30, 90, 365].includes(days))
+        throw Error('Invalid retention period')
+      const until = days ? Date.now() + days * 86400000 : null
+      await transaction('readwrite', (_, meta) => {
+        const check = meta.get('epoch')
+        check.onsuccess = () => {
+          if (check.result !== epoch) return meta.transaction.abort()
+          if (until) meta.put(until, 'expires')
+          else meta.delete('expires')
+        }
+      })
+      this.expires = until
+      return until
+    },
     async loadProject(id) {
       const key = id || (await read('meta', 'active'))
       return key ? await read('profiles', key) : emptyProject()
     },
     storeProject(p) {
       return transaction('readwrite', (profiles, meta) => {
-        save(profiles, meta, p)
-        meta.put(p.key, 'active')
+        // Reject delayed saves from another tab after a full erasure.
+        const check = meta.get('epoch')
+        check.onsuccess = () => {
+          if (check.result !== epoch) return meta.transaction.abort()
+          try {
+            save(profiles, meta, p)
+            meta.put(p.key, 'active')
+          } catch {
+            meta.transaction.abort()
+          }
+        }
       })
     },
     async listProfiles() {

@@ -1,5 +1,5 @@
+import { SpotlightCard } from './overview'
 import React, { useState } from 'react'
-import { api, directApi } from './codeforces'
 import { levels, byTag, group, confidence } from './analytics'
 import { types, today, fmt } from './data'
 export function training(rows) {
@@ -89,50 +89,11 @@ export function catalog(storage) {
   return { items: [] }
 }
 export function NextUp({ plan, history }) {
-  const [list, set] = useState(() => catalog()),
-    [busy, wait] = useState(false),
-    [message, tell] = useState('')
+  const [list] = useState(catalog)
   const picks = recommend(plan, history, list.items),
     queue = revisits(history)
-  async function load() {
-    wait(true)
-    tell('')
-    try {
-      const direct = directApi()
-      const result = await api(
-        direct ? 'problemset.problems' : '/api/problems',
-        new AbortController().signal,
-        direct,
-      )
-      const items = direct
-        ? result.problems
-            .filter((p) => p.rating && p.contestId)
-            .map(({ contestId, index, rating, name, tags }) => ({
-              contestId,
-              index,
-              rating,
-              name,
-              tags,
-            }))
-        : result
-      if (!Array.isArray(items) || !items.length) throw Error()
-      const record = { items, time: Date.now() }
-      set(record)
-      try {
-        localStorage.setItem(key, JSON.stringify(record))
-      } catch {
-        tell(
-          'Catalog available this session only. Browser storage is unavailable.',
-        )
-      }
-    } catch {
-      tell('Catalog unavailable. Your saved practice plan still works.')
-    } finally {
-      wait(false)
-    }
-  }
   return (
-    <section className="panel strategy">
+    <SpotlightCard className="strategy">
       <h2>Next up</h2>
       <p className={plan.n < 5 ? 'limited' : ''}>
         {plan.cause} · {confidence(plan.n)}{' '}
@@ -175,18 +136,7 @@ export function NextUp({ plan, history }) {
           {!picks.length && ' · No matching new problems'}
         </small>
       )}
-      {location.protocol === 'file:' ? (
-        <small>Use the local server to refresh Codeforces problems.</small>
-      ) : (
-        <button className="btn" disabled={busy} onClick={load}>
-          {busy
-            ? 'Loading…'
-            : list.time
-              ? 'Refresh catalog'
-              : 'Load public problems'}
-        </button>
-      )}
-      <p role="status">{message}</p>
+      <small>Online catalog refresh is unavailable in guest mode.</small>
       <h3>Retry schedule · days 3, 7 and 21</h3>
       {queue.slice(0, 5).map((x, i) => (
         <div key={i} className="round-link">
@@ -194,6 +144,6 @@ export function NextUp({ plan, history }) {
         </div>
       ))}
       {!queue.length && <p>No outstanding retries.</p>}
-    </section>
+    </SpotlightCard>
   )
 }

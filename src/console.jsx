@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react'
 import { Play, Square, Terminal, LoaderCircle } from 'lucide-react'
-import { execute } from './runner.js'
+import { execute, warm } from './runner.js'
 import { maxLength } from './diagnostics.js'
 
 const engines = {
@@ -33,16 +33,37 @@ function errorLocation(text, lang, stderr) {
   return { line, column, from, to: Math.min(text.length, from + 1) }
 }
 
-export function Console({ doc, jump, result, show, setRunning }) {
+export function Console({
+  inputRevision,
+  doc,
+  jump,
+  result,
+  show,
+  setRunning,
+}) {
+  const [compiled, remember] = useState(null)
+  const binary = compiled?.doc === doc ? compiled.binary : null
   const [input, setInput] = useState('')
   const [busy, progress] = useState('')
   useEffect(() => {
     setRunning(Boolean(busy))
   }, [busy, setRunning])
+  useEffect(() => {
+    if (busy || binary) return
+    let release
+    const timer = setTimeout(() => {
+      release = warm(doc.lang)
+    }, 300)
+    return () => {
+      clearTimeout(timer)
+      release?.()
+    }
+  }, [doc.lang, busy, binary])
   const job = useRef()
   const panel = useRef()
   useEffect(() => {
     show(null)
+    remember(null)
     progress('')
     return () => {
       setRunning(false)
@@ -66,9 +87,18 @@ export function Console({ doc, jump, result, show, setRunning }) {
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(ms)])
     progress('Loading ' + engines[doc.lang] + '…')
     show(null)
-    panel.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+    panel.current.scrollIntoView({ behavior: 'instant', block: 'nearest' })
     try {
-      const value = await execute(doc, input, signal, progress)
+      const value = await execute(
+        doc,
+        input,
+        signal,
+        progress,
+        binary,
+        (artifact) => {
+          if (job.current === controller) remember({ doc, binary: artifact })
+        },
+      )
       if (job.current === controller) show(value)
     } catch (e) {
       if (job.current === controller)
@@ -109,6 +139,7 @@ export function Console({ doc, jump, result, show, setRunning }) {
   return (
     <form
       id="program-console"
+      data-compiled={Boolean(binary)}
       onSubmit={(e) => {
         e.preventDefault()
         run()
@@ -119,7 +150,11 @@ export function Console({ doc, jump, result, show, setRunning }) {
     >
       <div className="spread runhead">
         <h2>
-          <Terminal size={18} /> Console <small>{engines[doc.lang]}</small>
+          <Terminal size={18} /> Console{' '}
+          <small>
+            {engines[doc.lang]}
+            {binary ? ' · Compiled' : ''}
+          </small>
         </h2>
         {busy ? (
           <button
@@ -146,26 +181,33 @@ export function Console({ doc, jump, result, show, setRunning }) {
           </button>
         )}
       </div>
-      <div className={'runbody ' + (doc.lang === 'sql' ? 'query' : '')}>
+      <div
+        className={'transcript runbody ' + (doc.lang === 'sql' ? 'query' : '')}
+      >
         {doc.lang !== 'sql' && (
           <label>
             Standard input
-            <textarea
-              rows="4"
-              maxLength={120000}
-              value={input}
-              disabled={!!busy}
-              onChange={(e) => {
-                setInput(e.target.value)
-                show(null)
-              }}
-              spellCheck={false}
-              placeholder={
-                ['ts', 'js'].includes(doc.lang)
-                  ? 'Read with stdin or readline()'
-                  : 'Optional input, one line at a time'
-              }
-            />
+            <div className="prompt">
+              <span aria-hidden="true">❯</span>
+              <textarea
+                aria-label="Standard input"
+                rows={Math.min(9, input.split('\n').length + 1)}
+                maxLength={120000}
+                value={input}
+                readOnly={!!busy}
+                onChange={(e) => {
+                  inputRevision.current++
+                  setInput(e.target.value)
+                  show(null)
+                }}
+                spellCheck={false}
+                placeholder={
+                  ['ts', 'js'].includes(doc.lang)
+                    ? 'Read with stdin or readline()'
+                    : 'Optional input, one line at a time'
+                }
+              />
+            </div>
           </label>
         )}
         <div className="runoutput">

@@ -13,8 +13,8 @@ export function dna(rows, cards, sample) {
   const insight = cards.find((c) => c.n >= 3)
   return [
     sample
-      ? 'CodeTrace   /   Temporary preview (sample or public data)'
-      : 'CodeTrace   /   Selected period',
+      ? 'BugLens   /   Temporary preview (sample or public data)'
+      : 'BugLens   /   Selected period',
     'Mistake DNA',
     'Failures by suggested category',
     ...top.map(
@@ -54,7 +54,7 @@ export function DNA({ ctx, cards }) {
     })
     const link = document.createElement('a')
     link.href = canvas.toDataURL()
-    link.download = 'CodeTrace-DNA.png'
+    link.download = 'BugLens-DNA.png'
     link.click()
   }
   return (

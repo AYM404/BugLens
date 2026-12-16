@@ -10,21 +10,26 @@ import {
   CircleHelp,
   Search,
   CodeXml,
-  Trophy,
+  ClipboardCheck,
   SquareCode,
   FileChartColumn,
   Upload,
+  LogOut,
+  LogIn,
+  UserRound,
 } from 'lucide-react'
 import { Brand, Avatar } from './art'
 export const pages = [
   ['Overview', LayoutDashboard, 'Performance overview'],
   ['Mistakes', Bug, 'Mistake analysis'],
-  ['Contests', Trophy, 'Contest performance'],
+  ['Tests', ClipboardCheck, 'Tests'],
   ['Practice', SquareCode, 'Practice history'],
   ['Reports', FileChartColumn, 'Reports'],
   ['Code review', CodeXml, 'Code review'],
 ]
+// React Bits Pill Nav mobile menu. The existing rail owns focus and dismissal.
 export function Sidebar({
+  signedIn,
   rail,
   nav,
   setNav,
@@ -42,7 +47,7 @@ export function Sidebar({
       className={'rail ' + (nav ? 'display' : '')}
     >
       <div className="railbrand">
-        <button onClick={() => go(0)} aria-label="CodeTrace home">
+        <button onClick={() => go(0)} aria-label="BugLens home">
           <Brand />
         </button>
         <button
@@ -53,12 +58,12 @@ export function Sidebar({
           <X size={18} />
         </button>
       </div>
-      <nav aria-label="Main" className="railitems">
+      <nav aria-label="Main" className="railitems pill-nav__panel">
         {[
-          [0, 1, 2, 3],
-          [5, 4],
+          [0, 1, 3],
+          [5, 2, 4],
         ].map((indices, index) => (
-          <div key={index} className="railgroup">
+          <div key={index} className="railgroup pill-nav__menu">
             <small>{index ? 'Tools' : 'Analytics'}</small>
             {indices.map((i) => {
               const [name, Icon] = pages[i]
@@ -68,7 +73,7 @@ export function Sidebar({
                   aria-label={name}
                   title={name}
                   aria-current={i === page ? 'page' : undefined}
-                  className={i === page ? 'selected' : ''}
+                  className={'pill-nav__row' + (i === page ? ' selected' : '')}
                   onClick={() => go(i)}
                 >
                   <Icon />
@@ -79,6 +84,14 @@ export function Sidebar({
           </div>
         ))}
         <div className="railgroup railbottom">
+          <button
+            aria-label={signedIn ? 'Account' : 'Sign in'}
+            title={signedIn ? 'Account' : 'Sign in'}
+            onClick={() => show({ kind: signedIn ? 'info' : 'access' })}
+          >
+            {signedIn ? <UserRound /> : <LogIn />}
+            <span>{signedIn ? 'Account' : 'Sign in'}</span>
+          </button>
           <button
             aria-label="Help and shortcuts"
             title="Help and shortcuts"
@@ -160,7 +173,7 @@ export function Header({
             aria-label={sample ? 'Exit preview' : 'Import data'}
             onClick={() => (sample ? leavePreview() : show({ kind: 'import' }))}
           >
-            <Upload />
+            {sample ? <LogOut /> : <Upload />}
             {sample ? 'Exit preview' : 'Import data'}
           </button>
         </div>

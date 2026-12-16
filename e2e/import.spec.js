@@ -9,15 +9,13 @@ test('imported failure opens note and code together and saves after reload', asy
   await page.goto('/')
   await click(page, 'Import data')
   await click(page, 'CSV / JSON')
-  await page
-    .locator('dialog input[type=file]')
-    .setInputFiles({
-      name: 'attempt.csv',
-      mimeType: 'text/csv',
-      buffer: Buffer.from(
-        'date,problem,verdict,language\n2025-01-02,Example,WA,Python',
-      ),
-    })
+  await page.locator('dialog input[type=file]').setInputFiles({
+    name: 'attempt.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(
+      'date,problem,verdict,language\n2025-01-02,Example,WA,Python',
+    ),
+  })
   await click(page, 'Preview import')
   await click(page, 'Import and analyze')
   await click(page, 'Add notes or compare code')
@@ -32,58 +30,30 @@ test('imported failure opens note and code together and saves after reload', asy
   await expect(page.getByLabel('Review notes')).toHaveValue('changed divisor')
   await expect(page.locator('.edit-form')).toContainText('floor divisor')
 })
-const rows = Array.from({ length: 500 }, (_, i) => ({
-  id: i + 1,
-  contestId: 1,
-  author: { participantType: 'PRACTICE' },
-  creationTimeSeconds: 1700000000 + i,
-  problem: { index: 'A', name: 'Example' },
-  verdict: 'WRONG_ANSWER',
-  passedTestCount: 2,
-}))
 for (const direct of [false, true])
   test(
-    'pages through 501 rows ' + (direct ? 'standalone' : 'server'),
+    'Guest uses local import and cancels preview ' +
+      (direct ? 'offline' : 'dev'),
     async ({ page }) => {
-      const offsets = []
-      await page.route('**/api/**', (r) => {
-        const url = new URL(r.request().url())
-        const history = /history|user.status/.test(url.pathname)
-        const from = Number(url.searchParams.get('from') || 1)
-        if (history) offsets.push(from)
-        const status = from === 1 ? rows : [{ ...rows[0], id: 501 }]
-        return r.fulfill({
-          headers: { 'Access-Control-Allow-Origin': '*' },
-          json: direct
-            ? { status: 'OK', result: history ? status : [] }
-            : history
-              ? { status, contests: [] }
-              : [],
-        })
+      const requests = []
+      page.on('request', (r) => {
+        if (/codeforces\.com|\/api\//.test(r.url())) requests.push(r.url())
       })
       await page.goto(
-        direct ? pathToFileURL(resolve('CodeTrace.html')).href : '/',
+        direct ? pathToFileURL(resolve('BugLens.html')).href : '/',
       )
       await click(page, 'Try a public handle')
-      await expect(page.getByText(/Ready to analyze 501/)).toBeVisible({
-        timeout: 12000,
-      })
-      expect(offsets).toEqual([1, 501])
+      await expect(
+        page.getByRole('button', { name: 'Codeforces', exact: true }),
+      ).toBeDisabled()
+      await expect(page.getByText(/handle lookup is offline/)).toBeVisible()
+      await page.locator('dialog input[type=file]').setInputFiles('example.csv')
+      await click(page, 'Preview import')
+      await expect(page.getByText(/Ready to analyze 80/)).toBeVisible()
+      await click(page, 'Back')
+      await click(page, 'Close')
+      await page.reload()
+      await expect(page.locator('.start')).toBeVisible()
+      expect(requests).toEqual([])
     },
   )
-test('cancel stops the import without saving partial history', async ({
-  page,
-}) => {
-  await page.route('**/api/history*', (r) =>
-    r.fulfill({ json: { status: rows, contests: [] } }),
-  )
-  await page.goto('/')
-  await click(page, 'Try a public handle')
-  await expect(page.getByRole('status').filter({ hasText: /500/ })).toBeVisible(
-    { timeout: 2500 },
-  )
-  await click(page, 'Cancel import')
-  await expect(page.getByText(/Import cancelled/)).toBeVisible()
-  await page.reload()
-  await expect(page.locator('.start')).toBeVisible()
-})

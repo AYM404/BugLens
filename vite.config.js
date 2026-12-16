@@ -1,5 +1,6 @@
 import { assets, assetBytes, runtimePlugin } from './runtime-assets.js'
-import { defineConfig } from 'vite'
+import { defineConfig, loadEnv } from 'vite'
+import { publicConfig } from './auth-config.js'
 import react from '@vitejs/plugin-react'
 import { viteSingleFile } from 'vite-plugin-singlefile'
 import { pace, statusMethod } from './src/codeforces.js'
@@ -104,7 +105,13 @@ function setup(server) {
     }
   })
 }
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
+  base: './',
+  define: {
+    'import.meta.env.BUGLENS_AUTH': JSON.stringify(
+      publicConfig(loadEnv(mode, process.cwd(), 'VITE_SUPABASE_')),
+    ),
+  },
   plugins: [
     runtimePlugin(),
     react(),
@@ -117,4 +124,4 @@ export default defineConfig({
   ],
   server: { host: 'localhost' },
   preview: { host: 'localhost' },
-})
+}))

@@ -6,7 +6,8 @@ import {
   ArrowUpRight,
   HardDrive,
 } from 'lucide-react'
-import { TraceStack } from './art'
+import { LensArt } from './art'
+import { GradientText } from './overview'
 import { Metrics } from './charts'
 import { types, verdicts } from './data'
 import { uid } from './workspace'
@@ -15,16 +16,13 @@ export function Start({ ctx, page }) {
   const [title, prompt] = [
     [
       'Start with your submissions',
-      'Import your Codeforces history or a CSV or JSON file to see solve times, acceptance rates and recurring mistakes.',
+      'Import a CSV or JSON history file to see solve times, acceptance rates and recurring mistakes.',
     ],
     [
       'Find patterns in failed attempts',
       'Import your submissions or log a practice result. Review the evidence and add notes to classify a mistake.',
     ],
-    [
-      'Compare completed contests',
-      'Import contest history with round names, start times and verdicts to compare results and retries.',
-    ],
+    null,
     [
       'Build your practice history',
       'Log a practice result or import previous attempts to see which problems to retry.',
@@ -38,7 +36,9 @@ export function Start({ ctx, page }) {
     <div className="stack start">
       <section className="panel onboarding">
         <div>
-          <h2>{title}</h2>
+          <h2>
+            <GradientText>{title}</GradientText>
+          </h2>
           <p>{prompt}</p>
           <div className="tools">
             <button
@@ -56,16 +56,17 @@ export function Start({ ctx, page }) {
           <div className="preview-options">
             <button
               className="link"
-              onClick={() => ctx.show({ kind: 'import', preset: 'tourist' })}
+              onClick={() => ctx.show({ kind: 'import' })}
+              title="Handle lookup is offline. Import a saved history file."
             >
-              Try a public handle
+              Try a public handle <ArrowUpRight />
             </button>
             <button className="link" onClick={ctx.trySample}>
-              Load sample data
+              Load sample data <ArrowUpRight />
             </button>
           </div>
         </div>
-        <TraceStack />
+        <LensArt />
       </section>
       {page === 0 && <Metrics ctx={ctx} />}
       <div className="local-note spread">
