@@ -1,91 +1,61 @@
-# CodeTrace
+# BugLens
 
-[**Open CodeTrace**](https://aym404.github.io/CodeTrace/) · [Download the offline app](https://aym404.github.io/CodeTrace/CodeTrace-offline.zip) · [Data and privacy](ASSUMPTIONS.md)
+BugLens is a browser-based coding workspace for reviewing programs, running examples and learning from past mistakes. Start in guest mode. No account is needed to use the editor or access local profiles.
 
-[![Checks and Pages](https://github.com/AYM404/CodeTrace/actions/workflows/check.yml/badge.svg)](https://github.com/AYM404/CodeTrace/actions/workflows/check.yml) [![License MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+![BugLens code review](./docs/review.png)
 
-CodeTrace helps competitive programmers find mistakes in a solution and see which errors keep coming back. Run a test case, inspect the failing line and save the attempt to your practice history. No account is required.
+## Features
 
-![CodeTrace flags an off-by-one loop and a missing C++ stream operator in the same file](docs/review.png)
+- Edit code with syntax highlighting, a unified terminal, diagnostics and suggested corrections. Review suggestions before applying them.
+- Run C, C++, Java, Python, JavaScript, TypeScript and SQL. Check HTML and CSS without executing untrusted pages. Compiler startup and program runtime vary by device.
+- Import history from local files, inspect mistake patterns and practice with tests generated from recorded errors.
+- Export saved work or delete it in Settings → Privacy & data. Local retention limits are optional. Downloads are separate copies.
 
-## Try it in a minute
+React, Vite, CodeMirror and browser workers power the app. Runtime assets include WebAssembly compilers, Pyodide and SQLite. Supabase Auth handles optional accounts. Neither submission history nor source code is synced. Anyone sharing the browser profile can access its saved practice history.
 
-1. Open [CodeTrace](https://aym404.github.io/CodeTrace/) and choose **Code review**.
-2. Select **C++** and **Load example**. Click **Fix syntax** to restore the missing semicolon.
-3. Click **Run**. The loop tries to read a fifth value from a four-element array.
-4. Choose **Log problem** to review the detected error and save the attempt. Return to **Code review**, apply the loop suggestion and run again. The expected total is **23**.
+## Run locally
 
-To explore a full dashboard, choose **Load sample data** on Overview. **Clear preview** returns to your own workspace. Import personal history from Codeforces, CSV or JSON using [the supported fields](ASSUMPTIONS.md) and [example CSV](example.csv).
-
-## Explore the workspace
-
-- **Overview** shows trends and evidence for each insight. Use the arrow keys on the trend plot.
-- **Mistakes** groups suggested explanations and links to failed tests, evidence and manual review. Every tag counts once per attempt, so topic totals can overlap. High impact starts at 15 problems or 7 contests. Medium starts at 3 problems.
-- **Contests** combines rating history, round details, solve order and practice follow-up. Select a marker to open the evidence.
-- **Practice** lets you record verdicts and find unresolved attempts.
-- **Reports** includes weekly objectives, a retry schedule, optional catalog matches, printing and a Mistake DNA PNG.
-- **Code review** analyzes C, C++, Java, Python, JavaScript, TypeScript, HTML, CSS and SQL as you type. Download edits before leaving.
-
-## Run a program
-
-Open **Code review**, select a language, and paste a program or upload a source file. **Load example** opens a file with intentional mistakes. Click a finding to go to its location. **Fix syntax** applies available syntax corrections. Review warnings separately, especially when a change depends on which element you intended to read. Ctrl+Z or ⌘+Z undoes a change.
-
-Enter any standard input in **Console**, then click **Run**. Check the output, error message and exit code. Use **Go to line** when a source location is available. Edits clear the previous run. The review download includes the most recent run. **Stop** cancels a running program.
-
-| Files | What happens on Run |
-| --- | --- |
-| .c and .cpp | Clang compiles to WebAssembly. Checks include integer division by zero, instrumented array subscripts and libc++ hardening. Some invalid pointer accesses can still go undetected. |
-| .java | javac and TeaVM compile one source file with a main method. Use the default package. The runtime has a subset of the Java standard library and needs a browser with WasmGC. |
-| .py | Pyodide executes Python with standard input and reports tracebacks. The separate comparison tool tests your solution against a reference. |
-| .js and .ts | Use console.log, stdin or readline(). TypeScript checks types before execution. Use a synchronous worker script without imports or DOM access. TypeScript runtime stack positions refer to the emitted JavaScript. An absent array element usually reads as undefined. |
-| .sql | SQLite executes the entire file in a fresh in-memory database. Include any schema and test data in the same file. |
-| .html and .css | Live checks only. Examples include tag nesting, duplicated attributes, missing colons and incomplete declarations. |
-
-Click **Log problem** under the editor to fill in the problem name, verdict, error category and review notes. CodeTrace uses the current run and lists live findings with line numbers. If there are only warnings or no confirmed failure, select the judge result yourself. Review or change the suggestions, then click **Save attempt** to store one attempt with its source in the active browser profile. Running or editing alone does not log anything.
-
-To check a runtime error, run this Python program with input `2`, then with input `1`. The first run reports an IndexError on line 2. The second prints 20.
-
-```python
-values = [10, 20]
-print(values[int(input())])
-```
-
-To check the C++ operator fix, paste `cout  "Hi";` inside a program that imports the standard namespace. **Apply fix** inserts `<<` and preserves both quotes.
-
-## Privacy
-
-No account or tracking. Profiles, notes and goals live in IndexedDB for the current browser and origin. Legacy localStorage profiles are copied once and retained as a backup. Clear site data to remove both copies after exporting anything you need. Anyone sharing the browser profile can switch workspaces. File URLs and server URLs may have separate storage.
-
-Codeforces requests send a public handle for submissions and ratings. Catalog refresh downloads a public list without sending your history. Matching stays local. Runtimes load on demand from the same site or from the embedded assets in CodeTrace.html. Program text and standard input stay in the browser. GitHub hosts the public app and can receive ordinary page requests. The public handle goes to Codeforces, directly on Pages or through Vite locally. No analytics or accounts are required. CSV exports can contain code and notes. The DNA image omits code, handles and notes.
-
-## Limits
-
-Test position suggests a hypothesis. Confidence describes evidence strength and is not a measured probability. Codeforces supplies no source and usually no total test count. Partial history, untimed attempts, reused problem IDs and missing ratings limit comparisons. Timing comparisons cannot establish causation. Static checks can miss bugs. Run only trusted programs in the console and comparison tool. A worker timeout cannot prevent memory exhaustion.
-
-## Development
-
-Use Node.js 24.5 or newer with npm.
+Install Node.js 24.5 or newer. From the repository root run
 
 ```sh
 npm ci
 npm run dev
 ```
 
-Open [localhost:3000](http://localhost:3000). The development server provides a Codeforces proxy. On GitHub Pages, the browser contacts Codeforces directly.
+Open [localhost](http://localhost:3000/). The root `index.html` is the Vite entry point. To serve the production files locally, run `npm run offline` and then `npm run preview -- --port 4173`. Open [the preview](http://localhost:4173/). The generated `dist/index.html` is the static web entry. Keep the entire `dist` folder together.
 
-| Command | Purpose |
-| --- | --- |
-| `npm run lint` | Check the source with ESLint |
-| `npm test` | Run the unit and regression tests |
-| `npm run offline` | Build the website in `dist/`, the standalone `CodeTrace.html` and the offline ZIP |
-| `npx playwright install chromium` | Install the browser for integration tests |
-| `npm run test:e2e` | Test the editor, console, offline app, history and imports after building |
-| `npm run preview` | Preview the production build |
+For a self-contained guest copy, open the generated `BugLens.html`. This file embeds the runtime assets and uses no CDN. Keep backups of local profiles when changing host, port or file path.
 
-## Deployment
+## Optional accounts
 
-The [Pages workflow](.github/workflows/check.yml) tests changes and publishes the contents of `dist/` on successful pushes to `main`. Generated files stay out of Git. To host elsewhere, serve the entire directory and preserve the original bytes of the compressed compiler assets.
+1. In [public/buglens-auth.js](./public/buglens-auth.js) replace the two placeholders with your HTTPS Supabase project URL and browser publishable key or legacy anon key. Vite copies this file alongside the built index. The default `AFTER_LOGIN_URL` is `./` because the workspace shares the same page. Missing configuration leaves guest access available.
+2. Alternatively, set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in an ignored local environment file or in the build environment. These values also configure the single-file download. Set `VITE_PRIVACY_EMAIL` to the operator's public contact. Never commit environment files with values, database credentials, management tokens, service keys or SMTP credentials. Everything in the frontend is public.
+3. In Supabase Auth enable email registration, email confirmation and authenticator app enrollment and verification. Set email codes to six digits. Include `{{ .Token }}` in the **Confirm signup**, **Magic Link** and **Reset password** email bodies. Use a short expiry and configure server-side rate limits. The resend timer only applies to the UI. Review leaked-password protection and abuse controls before opening registration.
+4. Configure [custom SMTP](https://supabase.com/docs/guides/auth/auth-smtp) with a verified sender for delivery beyond the Supabase project team. Check sender DNS and delivery with an authorized test inbox. See [email templates](https://supabase.com/docs/guides/auth/auth-email-templates).
+5. Under Authentication → URL Configuration, set Site URL to the exact published project URL, including its path and trailing slash. Put that same URL in Redirect URLs. Add only the exact localhost addresses needed for development. Update these values after a rename or domain change.
 
-## License
+The web app loads the integrity-checked Supabase v2 SDK from jsDelivr when the account dialog opens, then the local configuration script. The bundled SDK provides a fallback. Refresh the integrity digest in `src/auth.js` when upgrading the reviewed CDN release. Guest startup does not load the remote SDK.
 
-[MIT](LICENSE) · [Third-party notices](licenses)
+### Verification and permissions
+
+Sign up with a nickname, email and password. Confirm the email code, scan the private setup QR code with an authenticator app and enter the app code. On later sign-ins use the password, email code and a fresh authenticator code. Password recovery also requires the authenticator. Keep access to your authenticator and establish a verified operator recovery procedure before enrolling users.
+
+An email code alone does not establish native MFA. BugLens ends the initial password session and uses Supabase's authenticator challenge. The app checks for `aal2` before showing an account. Supabase can issue lower-assurance tokens before this step. Never rely on client controls alone. No application tables are required. For any future exposed table, enable Row Level Security, restrict grants, and require both verified ownership and `aal2` in database policies. Never authorize by display name. See [Supabase MFA](https://supabase.com/docs/guides/auth/auth-mfa) and [Row Level Security](https://supabase.com/docs/guides/database/postgres/row-level-security).
+
+Sessions are kept in memory. Remember me stores an email locally for up to 30 days. Signing out clears that preference. The app does not save passwords, verification codes or authenticator setup keys. A checkbox cannot establish verified parental consent. Restrict student enrollment until the operator has verified the required permissions, retention rules and account request process.
+
+## Verify and publish
+
+```sh
+npm run lint
+npm test
+npm run offline
+npx playwright install chromium
+npx playwright test --workers=2 --timeout=60000
+```
+
+The browser tests use isolated account responses. Before release, verify real sign-up, email delivery, rejection of wrong codes, MFA enrollment, sign-in, recovery and sign-out using a designated test account.
+
+Keep **Settings → Pages → Source** set to **GitHub Actions**. The [workflow](./.github/workflows/check.yml) runs checks on pull requests and builds from the root of `main`. A push to `main` or a manual workflow run on that branch publishes the contents of `dist` at the project root. No custom server or absolute site path is required.
+
+The application code uses the [MIT license](./LICENSE). See [third-party notices](./licenses/) for bundled components and [assumptions](./ASSUMPTIONS.md) for the review and import rules. Verify the provenance of supplied artwork and runtime redistribution rights before publication.
