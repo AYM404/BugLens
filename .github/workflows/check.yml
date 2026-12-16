@@ -20,6 +20,9 @@ jobs:
       - run: npm run lint
       - run: npm test
       - name: Build the website and offline download
+        env:
+          VITE_SUPABASE_URL: https://unpodhetajwwnnybgaay.supabase.co
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
         run: npm run offline
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e -- --workers=2 --timeout=60000

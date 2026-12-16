@@ -13,7 +13,7 @@ test.beforeAll(() => {
   execFileSync(process.execPath, ['tests/auth-build.js'])
 })
 
-async function setup(page) {
+async function setup(page, mobile = false) {
   const calls = []
   const control = { status: 200, calls }
   const user = {
@@ -83,6 +83,7 @@ async function setup(page) {
     })
   })
   await page.goto(url)
+  if (mobile) await btn(page, 'Toggle navigation').click()
   await btn(page, 'Sign in').click()
   const d = page.getByRole('dialog')
   await d.getByLabel('Email', { exact: true }).fill(email)
@@ -94,8 +95,9 @@ async function setup(page) {
     agree: () => d.getByRole('checkbox', { name: /I accept/ }).check(),
   }
 }
-async function paste(d) {
-  const code = String(randomInt(100000, 1000000))
+async function paste(d, length = 8) {
+  await expect(d.locator('fieldset input')).toHaveCount(length)
+  const code = String(randomInt(0, 10 ** length)).padStart(length, '0')
   await d.getByLabel('Digit 1').evaluate((el, value) => {
     const dt = new DataTransfer()
     dt.setData('text/plain', value)
@@ -184,6 +186,34 @@ test('Password, consent, throttling, user display, no credential storage and sig
   await expect(d).not.toContainText(email)
   expect(await page.evaluate(() => localStorage.length)).toBe(0)
 })
+test('Mobile email entry preserves leading zeros and requires all eight digits', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 720 })
+  const { d, calls, agree } = await setup(page, true)
+  await agree()
+  await d.getByLabel('Password', { exact: true }).fill(randomUUID())
+  await btn(d, 'Sign in').click()
+  const fields = d.locator('fieldset input')
+  await expect(fields).toHaveCount(8)
+  const bounds = await fields.evaluateAll((nodes) =>
+    nodes.map((x) => x.getBoundingClientRect().toJSON()),
+  )
+  expect(bounds[7].top).toBe(bounds[0].top)
+  expect(bounds[7].right).toBeLessThanOrEqual(320)
+  await fields.first().focus()
+  await page.keyboard.type('012345')
+  await btn(d, 'Continue').click()
+  await expect(d.getByRole('alert')).toHaveText('Fill all 8 boxes.')
+  await expect(fields.nth(6)).toBeFocused()
+  expect(calls.some((x) => x.path === 'verify')).toBe(false)
+  await page.keyboard.type('67')
+  await btn(d, 'Continue').click()
+  await expect(d.locator('legend')).toHaveText('Authenticator code')
+  expect(calls.find((x) => x.path === 'verify').body.token).toBe('01234567')
+  await expect(fields).toHaveCount(6)
+  await expect(fields.first()).toHaveValue('')
+})
 test('Server rejects invalid code, resend waits, pasted code signs in without signup', async ({
   page,
 }) => {
@@ -201,7 +231,7 @@ test('Server rejects invalid code, resend waits, pasted code signs in without si
   control.status = 200
   const code = await paste(d)
   await page.keyboard.press('ArrowLeft')
-  await expect(d.getByLabel('Digit 5')).toBeFocused()
+  await expect(d.getByLabel('Digit 7')).toBeFocused()
   await btn(d, 'Continue').click()
   await secondFactor(d)
   await expect(d).toHaveCount(0)
@@ -371,7 +401,7 @@ test('An immediate signup session still needs an email code, and a different acc
 })
 async function secondFactor(d) {
   await expect(d.locator('legend')).toHaveText('Authenticator code')
-  await paste(d)
+  await paste(d, 6)
   await btn(d, 'Continue').click()
 }
 test('A Supabase response below aal2 cannot open an account', async ({

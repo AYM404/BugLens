@@ -45,6 +45,7 @@ export function Access({ leave, signedIn }) {
   const [creating, setCreating] = useState(false)
   const [challenge, setChallenge] = useState(null)
   const [factor, setFactor] = useState(null)
+  const codeLength = factor ? 6 : 8
   const recovery = challenge?.purpose === 'recover'
   const credentials = creating ? 'signup' : 'password'
   const label = creating ? 'Sign up' : 'Sign in'
@@ -158,10 +159,16 @@ export function Access({ leave, signedIn }) {
       secret.focus()
       return
     }
-    if (action === 'check' && inputs.current.some((x) => !x.value)) {
-      warn('Fill all six boxes.')
-      inputs.current.find((x) => !x.value).focus()
-      return
+    let token
+    if (action === 'check') {
+      const fields = inputs.current.slice(0, codeLength)
+      const empty = fields.find((x) => !x.value)
+      if (empty) {
+        warn(`Fill all ${codeLength} boxes.`)
+        empty.focus()
+        return
+      }
+      token = fields.map((x) => x.value).join('')
     }
     const password =
       action === credentials || action === 'change' ? secret.value : undefined
@@ -198,14 +205,10 @@ export function Access({ leave, signedIn }) {
         action === 'change'
           ? await api.updateUser({ password })
           : factor
-            ? await verifyAuthenticator(
-                api,
-                factor.id,
-                inputs.current.map((x) => x.value).join(''),
-              )
+            ? await verifyAuthenticator(api, factor.id, token)
             : await api.verifyOtp({
                 email,
-                token: inputs.current.map((x) => x.value).join(''),
+                token,
                 type: recovery ? 'recovery' : 'email',
               })
       if (controller.signal.aborted) return
@@ -308,13 +311,13 @@ export function Access({ leave, signedIn }) {
     setStep(name)
   }
   function put(i, text) {
-    const digits = text.replace(/\D/g, '').slice(0, 6 - i)
+    const digits = text.replace(/\D/g, '').slice(0, codeLength - i)
     if (!digits) return
     warn('')
     notice('')
     for (let k = 0; k < digits.length; k++)
       inputs.current[i + k].value = digits[k]
-    inputs.current[Math.min(5, i + digits.length)].focus()
+    inputs.current[Math.min(codeLength - 1, i + digits.length)].focus()
   }
   function clear() {
     inputs.current.forEach((x) => {
@@ -552,10 +555,10 @@ export function Access({ leave, signedIn }) {
                   ? 'Scan this private QR code with your authenticator app. Enter the six digits it shows.'
                   : 'Enter the six-digit code from your authenticator app.'
                 : recovery
-                  ? 'If your account exists, enter the six-digit reset code from your email.'
+                  ? 'If your account exists, enter the eight-digit reset code from your email.'
                   : creating
-                    ? 'Enter the six-digit code from your email to confirm your account. If you already have an account, go back and sign in.'
-                    : 'Enter the six-digit sign-in code from your email.'}
+                    ? 'Enter the eight-digit code from your email to confirm your account. If you already have an account, go back and sign in.'
+                    : 'Enter the eight-digit sign-in code from your email.'}
           </p>
           {factor?.qr && (
             <>
@@ -574,7 +577,7 @@ export function Access({ leave, signedIn }) {
           )}
           <fieldset className="digits">
             <legend>{factor ? 'Authenticator code' : 'Email code'}</legend>
-            {Array.from({ length: 6 }, (_, i) => (
+            {Array.from({ length: codeLength }, (_, i) => (
               <input
                 key={i}
                 aria-label={'Digit ' + (i + 1)}
@@ -589,7 +592,7 @@ export function Access({ leave, signedIn }) {
                 onPaste={(e) => {
                   e.preventDefault()
                   const v = e.clipboardData.getData('text')
-                  put(v.replace(/\D/g, '').length >= 6 ? 0 : i, v)
+                  put(v.replace(/\D/g, '').length >= codeLength ? 0 : i, v)
                 }}
                 onChange={(e) => {
                   const v = e.target.value
