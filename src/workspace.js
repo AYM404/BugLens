@@ -1,5 +1,5 @@
-export const activeKey = 'codetrace:active'
-const prefix = 'codetrace:profile:'
+export const activeKey = 'buglens:active'
+const prefix = 'buglens:profile:'
 export const uid = () =>
   globalThis.crypto?.randomUUID?.() ||
   Date.now().toString(36) + '-' + Math.random().toString(36).slice(2)
@@ -14,12 +14,12 @@ export function loadProject(storage, id) {
     if (item?.key === key && Array.isArray(item.data) && !item.sample)
       return item
     if (id) return emptyProject()
-    const old = JSON.parse(storage.getItem('codetrace'))
-    if (old?.sample === true) storage.removeItem('codetrace')
+    const old = JSON.parse(storage.getItem('buglens'))
+    if (old?.sample === true) storage.removeItem('buglens')
     if (old && !old.sample && Array.isArray(old.data)) {
       const migrated = { ...old, key: uid() }
       storeProject(migrated, storage)
-      storage.removeItem('codetrace')
+      storage.removeItem('buglens')
       return migrated
     }
   } catch {}

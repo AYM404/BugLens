@@ -1,4 +1,5 @@
 import {
+  accountFromSession,
   authClient,
   authenticator,
   verifyAuthenticator,
@@ -249,21 +250,9 @@ export function Access({ leave, signedIn }) {
         return
       }
       workspaceUrl()
+      const account = accountFromSession(api, data.session)
       hold.current = true
-      const saved = rememberEmail(remember ? data.user.email : '')
-      const displayName = data.user.user_metadata?.display_name
-      signedIn(
-        {
-          client: api,
-          email: data.user.email,
-          displayName:
-            typeof displayName === 'string'
-              ? displayName.trim().slice(0, 40)
-              : '',
-          expires: data.session.expires_at * 1000,
-        },
-        saved,
-      )
+      signedIn(account, rememberEmail(remember ? account.email : ''))
       next('done')
     } catch (e) {
       if (controller.signal.aborted) return

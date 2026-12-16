@@ -61,6 +61,7 @@ async function setup(page, mobile = false) {
                   access_token: [
                     encode({ alg: 'HS256' }),
                     encode({
+                      exp: Math.floor(Date.now() / 1000) + 3600,
                       aal: path === 'mfa' && !control.low ? 'aal2' : 'aal1',
                     }),
                     encode(randomUUID()),
@@ -90,6 +91,7 @@ async function setup(page, mobile = false) {
   expect(calls).toEqual([])
   return {
     control,
+    user,
     d,
     calls,
     agree: () => d.getByRole('checkbox', { name: /I accept/ }).check(),
@@ -116,7 +118,7 @@ async function paste(d, length = 8) {
   ).toBe(code)
   return code
 }
-test('Password, consent, throttling, user display, no credential storage and sign-out', async ({
+test('Password, consent, throttling, user display, no password storage and sign-out', async ({
   page,
 }) => {
   const { control, d, calls, agree } = await setup(page)
@@ -155,6 +157,15 @@ test('Password, consent, throttling, user display, no credential storage and sig
     'mfa',
   ])
   expect(calls[1].body.password).toBe(secret)
+  expect(
+    await page.evaluate(
+      (password) => JSON.stringify(sessionStorage).includes(password),
+      secret,
+    ),
+  ).toBe(false)
+  await expect(page.locator('.accounttitle')).toContainText(email)
+  await expect(page.locator('.accounttitle')).not.toContainText('Local profile')
+  await expect(btn(page, 'Manage profiles')).toHaveCount(0)
   expect(calls[1].key).toBe(true)
   await btn(page, 'Settings').click()
   await expect(d).toContainText(email)
@@ -178,13 +189,17 @@ test('Password, consent, throttling, user display, no credential storage and sig
   expect(JSON.parse(contents).profiles).toEqual([])
   await btn(d, 'Return to workspace').click()
   expect(await page.evaluate(() => Object.keys(localStorage))).toEqual([
-    'codetrace:email',
+    'buglens:email',
   ])
   await btn(page, 'Account').click()
   await btn(d, 'Sign out').click()
   await expect.poll(() => calls.at(-1).path).toBe('logout')
-  await expect(d).not.toContainText(email)
+  await expect(d.getByRole('heading', { name: 'Sign in' })).toBeVisible()
+  await expect(d.getByLabel('Email', { exact: true })).toHaveValue('')
   expect(await page.evaluate(() => localStorage.length)).toBe(0)
+  expect(await page.evaluate(() => sessionStorage.length)).toBe(0)
+  await page.reload()
+  await expect(page.locator('.accounttitle')).toContainText('Local profile')
 })
 test('Mobile email entry preserves leading zeros and requires all eight digits', async ({
   page,
@@ -248,7 +263,100 @@ test('Server rejects invalid code, resend waits, pasted code signs in without si
   expect(calls[4].body).toMatchObject({ token: code, type: 'email', email })
   await expect(btn(page, 'Account')).toBeVisible()
   await page.reload()
+  await expect(btn(page, 'Account')).toBeVisible()
+  await expect(page.locator('.accounttitle')).toContainText(email)
+})
+async function login(d, agree) {
+  await agree()
+  await d.getByLabel('Password', { exact: true }).fill(randomUUID())
+  await btn(d, 'Sign in').click()
+  await paste(d)
+  await btn(d, 'Continue').click()
+  await secondFactor(d)
+  await expect(d).toHaveCount(0)
+}
+test('Reload uses fresh metadata and sign-out lets another account sign in', async ({
+  page,
+}) => {
+  const { d, user, agree } = await setup(page)
+  user.user_metadata = { display_name: 'River' }
+  await login(d, agree)
+  const title = page.locator('.accounttitle')
+  await expect(title).toContainText('River')
+  await expect(title).toContainText(email)
+  user.user_metadata.display_name = 'Sky'
+  await page.reload()
+  await expect(title).toContainText('Sky')
+  await btn(page, 'Account').click()
+  await expect(d.getByRole('heading', { name: 'Sky' })).toBeVisible()
+  await expect(d).not.toContainText('My workspace')
+  await btn(d, 'Sign out').click()
+  user.id = randomUUID()
+  user.email = 'second@example.org'
+  user.user_metadata = { display_name: 'Rain' }
+  await d.getByLabel('Email', { exact: true }).fill(user.email)
+  await login(d, agree)
+  await expect(title).toContainText('Rain')
+  await expect(title).toContainText(user.email)
+  await expect(title).not.toContainText('Sky')
+  await btn(page, 'Sign out').click()
+  await expect(d.getByRole('heading', { name: 'Sign in' })).toBeVisible()
+  await btn(d, 'Continue without an account').click()
+  await expect(title).toContainText('My workspace')
+  await expect(title).toContainText('Local profile')
+  await expect(btn(page, 'Manage profiles')).toBeVisible()
+})
+test('Session expiry returns to the local profile and clears tab storage', async ({
+  page,
+}) => {
+  await page.clock.install()
+  const { d, agree } = await setup(page)
+  await login(d, agree)
+  await expect(page.locator('.accounttitle')).toContainText(email)
+  await page.clock.fastForward(3601000)
+  await expect(page.locator('.accounttitle')).toContainText('Local profile')
+  expect(await page.evaluate(() => sessionStorage.length)).toBe(0)
+})
+test('Offline sign-out cannot restore an account after reconnecting', async ({
+  page,
+  context,
+}) => {
+  const { d, agree } = await setup(page)
+  await login(d, agree)
+  await context.setOffline(true)
+  await btn(page, 'Sign out').click()
+  await expect(d.getByRole('heading', { name: 'Sign in' })).toBeVisible()
+  await context.setOffline(false)
+  await page.reload()
+  await expect(page.locator('.accounttitle')).toContainText('Local profile')
+})
+test('A rejected session is cleared and cannot restore on another reload', async ({
+  page,
+}) => {
+  const { d, agree, control, calls } = await setup(page)
+  await login(d, agree)
+  control.status = 401
+  await page.reload()
+  await expect(page.locator('.accounttitle')).toContainText('Local profile')
+  expect(calls.at(-1).path).toBe('user')
+  const count = calls.length
+  await page.reload()
   await expect(btn(page, 'Sign in')).toBeVisible()
+  expect(calls).toHaveLength(count)
+})
+test('Reloading between email and authenticator verification stays in guest mode', async ({
+  page,
+}) => {
+  const { d, agree } = await setup(page)
+  await agree()
+  await d.getByLabel('Password', { exact: true }).fill(randomUUID())
+  await btn(d, 'Sign in').click()
+  await paste(d)
+  await btn(d, 'Continue').click()
+  await expect(d.locator('legend')).toHaveText('Authenticator code')
+  expect(await page.evaluate(() => sessionStorage.length)).toBe(0)
+  await page.reload()
+  await expect(page.locator('.accounttitle')).toContainText('Local profile')
 })
 test('Recovery requires a provider-issued recovery session before update', async ({
   page,
@@ -260,6 +368,7 @@ test('Recovery requires a provider-issued recovery session before update', async
   await btn(d, 'Continue').click()
   await secondFactor(d)
   await d.getByLabel('New password').fill(randomUUID())
+  expect(await page.evaluate(() => sessionStorage.length)).toBe(0)
   await btn(d, 'Update password').click()
   await expect(d.getByRole('status')).toContainText('Password updated')
   expect(calls.map((x) => x.path)).toEqual([
@@ -346,6 +455,7 @@ test('Sign up sends a display name and requires confirmation before opening the 
   await expect(d.getByText('Opening your workspace')).toBeVisible()
   await page.clock.fastForward(1000)
   await btn(page, 'Account').click()
+  await expect(page.locator('.accounttitle')).toContainText(alias)
   await expect(d).toContainText(alias)
   await expect(d).toContainText(email)
   expect(calls[2].body).toMatchObject({ email, token, type: 'email' })

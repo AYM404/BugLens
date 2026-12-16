@@ -29,7 +29,8 @@ export const pages = [
 ]
 // React Bits Pill Nav mobile menu. The existing rail owns focus and dismissal.
 export function Sidebar({
-  signedIn,
+  account,
+  signOut,
   rail,
   nav,
   setNav,
@@ -85,13 +86,19 @@ export function Sidebar({
         ))}
         <div className="railgroup railbottom">
           <button
-            aria-label={signedIn ? 'Account' : 'Sign in'}
-            title={signedIn ? 'Account' : 'Sign in'}
-            onClick={() => show({ kind: signedIn ? 'info' : 'access' })}
+            aria-label={account ? 'Account' : 'Sign in'}
+            title={account ? 'Account' : 'Sign in'}
+            onClick={() => show({ kind: account ? 'info' : 'access' })}
           >
-            {signedIn ? <UserRound /> : <LogIn />}
-            <span>{signedIn ? 'Account' : 'Sign in'}</span>
+            {account ? <UserRound /> : <LogIn />}
+            <span>{account ? 'Account' : 'Sign in'}</span>
           </button>
+          {account && (
+            <button aria-label="Sign out" title="Sign out" onClick={signOut}>
+              <LogOut />
+              <span>Sign out</span>
+            </button>
+          )}
           <button
             aria-label="Help and shortcuts"
             title="Help and shortcuts"
@@ -118,7 +125,15 @@ export function Sidebar({
         <Avatar profile={profile} />
         <span className="accounttitle">
           {profile}
-          <small>{sample ? 'Temporary preview' : 'Local profile'}</small>
+          <small>
+            {account
+              ? account.displayName
+                ? account.email
+                : 'Signed in'
+              : sample
+                ? 'Temporary preview'
+                : 'Local profile'}
+          </small>
         </span>
         <ChevronsUpDown size={16} />
       </button>

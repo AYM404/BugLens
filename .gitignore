@@ -6,6 +6,7 @@ dist/
 /BugLens.html
 .DS_Store
 Thumbs.db
+# Local environment files and directories
 .env*
-
-!.env.example
+!/.env.example
+.env.example/

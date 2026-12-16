@@ -32,7 +32,7 @@ test('preview is disposable, navigable, and works on mobile', async ({
         .getByRole('button', { name, exact: true })
         .click()
       await page.waitForTimeout(230)
-      if (process.env.CT_SCREENSHOT && width === 1440 && name === 'Overview')
+      if (process.env.BUGLENS_SCREENSHOT && width === 1440 && name === 'Overview')
         await page.screenshot({
           path: 'docs/dashboard.png',
           animations: 'disabled',

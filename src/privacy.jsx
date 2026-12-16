@@ -12,16 +12,18 @@ export function Policy({ name }) {
           <p>
             Guest work stays in this browser. No tracking cookies or
             advertising. Reloading clears unsaved editor text, inputs and
-            temporary observations. On the web, opening sign-in requests the
-            Supabase library from jsDelivr, which receives ordinary connection
-            details. When you sign up, sign in or reset your password, Supabase
-            Auth processes your email, password or code and connection details
-            for account access and abuse prevention. Supabase stores your
-            display name with your account. You can use a nickname. Keep your
-            authenticator setup key private. Practice history is never synced.
-            Your session stays in memory until sign-out, expiry or reload.
-            Remember me optionally stores the email for 30 days, cleared on
-            sign-out or at the first launch after expiry.
+            temporary observations. On the web, signing in or restoring a
+            session requests the Supabase library from jsDelivr, which receives
+            ordinary connection details. When you sign up, sign in or reset your
+            password, Supabase Auth processes your email, password or code and
+            connection details for account access and abuse prevention. Supabase
+            stores your display name with your account. You can use a nickname.
+            Keep your authenticator setup key private. Practice history is never
+            synced. After verification, this tab stores session tokens to
+            restore your account on reload. Sign out before leaving a shared
+            device. Signing out or reaching session expiry clears the saved
+            session. Remember me optionally stores the email for 30 days,
+            cleared on sign-out or at the first launch after expiry.
           </p>
           <h3>Saved work</h3>
           <p>

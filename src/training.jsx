@@ -70,7 +70,7 @@ export function revisits(history, now = today()) {
     .filter((x) => Number.isFinite(x.due))
     .sort((a, b) => a.due - b.due)
 }
-const key = 'codetrace:catalog'
+const key = 'buglens:catalog'
 export function catalog(storage) {
   try {
     const x = JSON.parse((storage || localStorage).getItem(key))

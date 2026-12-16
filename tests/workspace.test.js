@@ -30,18 +30,18 @@ test('New visitors and legacy demos start at zero', () => {
   const store = browser()
   assert.deepEqual(loadProject(store).data, [])
   store.setItem(
-    'codetrace',
+    'buglens',
     JSON.stringify({ sample: true, data: [row], tasks: { test: true } }),
   )
   const x = loadProject(store)
-  assert.equal(store.getItem('codetrace'), null)
+  assert.equal(store.getItem('buglens'), null)
   assert.equal(x.data.length, 0)
   assert.deepEqual(x.tasks, {})
 })
 test('Previously imported real records survive the upgrade and reload', () => {
   const store = browser()
   store.setItem(
-    'codetrace',
+    'buglens',
     JSON.stringify({ profile: 'Alice', data: [row], tasks: { one: true } }),
   )
   const a = loadProject(store)

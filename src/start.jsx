@@ -74,9 +74,14 @@ export function Start({ ctx, page }) {
           <HardDrive size={16} />
           History and notes stay in this browser.
         </span>
-        <button className="link" onClick={() => ctx.show({ kind: 'profiles' })}>
-          Manage profiles <ArrowUpRight />
-        </button>
+        {!ctx.signedIn && (
+          <button
+            className="link"
+            onClick={() => ctx.show({ kind: 'profiles' })}
+          >
+            Manage profiles <ArrowUpRight />
+          </button>
+        )}
       </div>
     </div>
   )
