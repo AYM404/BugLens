@@ -1,5 +1,7 @@
 import { loadAsset } from './runner'
 
+import { pagesUrl, workerUrl, projectUrl } from './deployment.js'
+
 let config = import.meta.env.BUGLENS_AUTH
 let scripts
 function script(src, integrity) {
@@ -34,8 +36,26 @@ export async function prepareAuth() {
   await scripts
   const { SUPABASE_URL, SUPABASE_ANON_KEY: key } = window.bugLensAuth
   const url = SUPABASE_URL.replace(/\/$/, '')
-  if (url === 'YOUR_SUPABASE_URL' && key === 'YOUR_SUPABASE_ANON_KEY')
+  if (url === 'YOUR_SUPABASE_URL' && key === 'YOUR_SUPABASE_ANON_KEY') {
+    if (!config && location.origin === new URL(workerUrl).origin) {
+      const response = await fetch(pagesUrl + 'public-config.json', {
+        credentials: 'omit',
+        redirect: 'error',
+        referrerPolicy: 'no-referrer',
+        signal: AbortSignal.timeout(10000),
+      })
+      if (!response.ok) return false
+      const fallback = await response.json()
+      if (
+        fallback.url !== projectUrl ||
+        typeof fallback.key !== 'string' ||
+        !/^sb_publishable_[A-Za-z0-9_-]{16,}$/.test(fallback.key)
+      )
+        return false
+      config = { url: projectUrl, key: fallback.key }
+    }
     return Boolean(config)
+  }
   if (!/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(url)) return false
   if (!/^sb_publishable_[A-Za-z0-9_-]{16,}$/.test(key)) {
     try {
@@ -251,14 +271,13 @@ export async function endSession(client) {
   return revoked
 }
 export async function requestCode(api, action, email, password, displayName) {
+  const home =
+    location.protocol === 'file:' ? null : new URL('.', location.href).href
+  const redirect = home ? { emailRedirectTo: home } : {}
   if (action === 'recover')
-    return api.resetPasswordForEmail(
-      email,
-      location.protocol === 'file:'
-        ? {}
-        : { redirectTo: location.origin + location.pathname },
-    )
-  if (action === 'resendSignup') return api.resend({ type: 'signup', email })
+    return api.resetPasswordForEmail(email, home ? { redirectTo: home } : {})
+  if (action === 'resendSignup')
+    return api.resend({ type: 'signup', email, options: redirect })
   let userId
   if (action === 'signup' || action === 'password') {
     const { data, error } =
@@ -266,7 +285,7 @@ export async function requestCode(api, action, email, password, displayName) {
         ? await api.signUp({
             email,
             password,
-            options: { data: { display_name: displayName } },
+            options: { ...redirect, data: { display_name: displayName } },
           })
         : await api.signInWithPassword({ email, password })
     if (error) throw error
@@ -283,7 +302,7 @@ export async function requestCode(api, action, email, password, displayName) {
   }
   const { error } = await api.signInWithOtp({
     email,
-    options: { shouldCreateUser: false },
+    options: { ...redirect, shouldCreateUser: false },
   })
   return { purpose: 'password', userId, error }
 }

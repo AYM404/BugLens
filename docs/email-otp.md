@@ -59,7 +59,7 @@ Use **Reset your BugLens password** as the subject.
 ## Check before release
 
 - Keep Supabase email signups, email confirmation, magic links and email OTP enabled. Set the email OTP length to **8**. Enable authenticator app enrollment and verification.
-- Set the Site URL and allowed redirect URL to `https://aym404.github.io/BugLens/` for the published app. The Pages build reads the publishable key from `VITE_SUPABASE_ANON_KEY` in GitHub Actions. Visitors can inspect the built frontend.
+- Use `https://buglens.aym9649.workers.dev/` as the Supabase Site URL. Allow both `https://buglens.aym9649.workers.dev/` and `https://aym404.github.io/BugLens/` under Authentication → URL Configuration → Redirect URLs. Confirm signup, Magic Link and Reset Password templates must each include `{{ .Token }}` for code entry. The Pages build reads the publishable key from `VITE_SUPABASE_ANON_KEY` in GitHub Actions. Visitors can inspect the built frontend.
 - Use an inbox you control for signup. Confirm the email contains eight digits, paste them, enroll the authenticator and enter its six-digit code. Sign out and repeat sign-in with a new email code and authenticator code.
 - Check that an incomplete code stays in the dialog. Wait for the resend timer, request a fresh code and use the latest email. Supabase rate limits can require a longer wait.
 - Try password recovery with the same test account. Verify both codes, update the password and sign in again.

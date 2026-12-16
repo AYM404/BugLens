@@ -20,6 +20,78 @@ function currentKey(key) {
     : key
 }
 
+function validRow(row) {
+  return (
+    row &&
+    typeof row.id === 'string' &&
+    typeof row.problem === 'string' &&
+    typeof row.verdict === 'string' &&
+    typeof row.date === 'string' &&
+    Number.isFinite(Date.parse(row.date)) &&
+    (!row.url ||
+      (typeof row.url === 'string' && /^https:\/\//i.test(row.url))) &&
+    [
+      'notes',
+      'source',
+      'fixed',
+      'language',
+      'programmingLanguage',
+      'topic',
+      'contest',
+      'primaryTopic',
+    ].every((k) => row[k] == null || typeof row[k] === 'string') &&
+    Object.entries(row).every(
+      ([key, value]) =>
+        value == null ||
+        typeof value === 'string' ||
+        typeof value === 'boolean' ||
+        Number.isFinite(value) ||
+        (key === 'tags' &&
+          Array.isArray(value) &&
+          value.every((t) => typeof t === 'string')),
+    )
+  )
+}
+
+async function prepareBackup(backup) {
+  if (
+    !Array.isArray(backup?.profiles) ||
+    (backup.version !== undefined && backup.version !== 1)
+  )
+    throw Error('Unsupported backup')
+  const keys = new Set()
+  const entries = []
+  for (const profile of backup.profiles) {
+    if (
+      !profile ||
+      profile.sample ||
+      !profile.key ||
+      typeof profile.key !== 'string' ||
+      keys.has(profile.key) ||
+      typeof profile.profile !== 'string' ||
+      !Array.isArray(profile.data) ||
+      !profile.data.every(validRow) ||
+      !profile.tasks ||
+      typeof profile.tasks !== 'object' ||
+      Array.isArray(profile.tasks) ||
+      !Object.values(profile.tasks).every((v) => typeof v === 'boolean')
+    )
+      throw Error('Invalid profile')
+    keys.add(profile.key)
+    const { key, profile: name, data, tasks } = profile
+    const value = { key, profile: name, data, tasks }
+    const hash = await crypto.subtle.digest(
+      'SHA-256',
+      new TextEncoder().encode(JSON.stringify(value)),
+    )
+    entries.push({
+      value,
+      marker: 'import:' + Array.from(new Uint8Array(hash)).join('.'),
+    })
+  }
+  return entries
+}
+
 export async function openWorkspace(
   factory = indexedDB,
   legacy = localStorage,
@@ -126,12 +198,67 @@ export async function openWorkspace(
         profiles.getAll(),
       )
       return {
+        version: 1,
+        active: await read('meta', 'active'),
         profiles,
         expires: this.expires,
         legacy: Object.fromEntries(
           legacyKeys().map((k) => [k, legacy.getItem(k)]),
         ),
       }
+    },
+    async restore(backup, includeRetention = false) {
+      // Validate every profile before writing. Never replay raw localStorage or sessions.
+      const entries = await prepareBackup(backup)
+      let added = 0,
+        activate = false,
+        until
+      await transaction('readwrite', (profiles, meta) => {
+        const generation = meta.get('epoch')
+        const current = profiles.getAll()
+        const keys = meta.getAllKeys()
+        keys.onsuccess = () => {
+          if (generation.result !== epoch) return meta.transaction.abort()
+          const seen = new Set(keys.result)
+          const existing = new Map(current.result.map((p) => [p.key, p]))
+          let first
+          for (const { value, marker } of entries) {
+            if (seen.has(marker)) continue
+            meta.put(true, marker)
+            const original = existing.get(value.key)
+            if (
+              original &&
+              original.profile === value.profile &&
+              JSON.stringify(original.data) === JSON.stringify(value.data) &&
+              JSON.stringify(original.tasks) === JSON.stringify(value.tasks)
+            )
+              continue
+            const copy = original
+              ? { ...value, key: uid(), profile: value.profile + ' (imported)' }
+              : value
+            profiles.add(copy, copy.key)
+            meta.put(copy.profile, 'name:' + copy.key)
+            if (!first || value.key === backup.active) first = copy.key
+            added++
+          }
+          if (first && !existing.size) {
+            meta.put(first, 'active')
+            activate = true
+            if (
+              includeRetention &&
+              !seen.has('expires') &&
+              Number.isSafeInteger(backup.expires) &&
+              backup.expires > Date.now() &&
+              backup.expires <= Date.now() + 365 * 86400000
+            ) {
+              until = backup.expires
+              meta.put(until, 'expires')
+            }
+          }
+        }
+      })
+      if (until) this.expires = until
+      return { added, activate }
     },
     async retain(days) {
       if (![0, 30, 90, 365].includes(days))

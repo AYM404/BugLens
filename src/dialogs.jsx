@@ -11,7 +11,8 @@ import {
   LoaderCircle,
 } from 'lucide-react'
 import { readSources, makeDocument } from './review'
-import { parseHistory, csv } from './data'
+import { loadHistory } from './codeforces'
+import { parseHistory, csv, fromCF } from './data'
 import { save } from './views'
 export function Modal({ access, title, children, wide, back, hide, close }) {
   const ref = useRef()
@@ -123,18 +124,39 @@ function ImportStepper({ current }) {
     </ol>
   )
 }
-export function Import({ replace, profile, add }) {
+export function Import({ replace, profile, add, handle }) {
+  const offline = location.protocol === 'file:'
+  const lookup = useRef(null)
+  useLayoutEffect(() => () => lookup.current?.abort(), [])
   const [isSource, setSource] = useState(false)
-  const [file, set] = useState(1),
+  const [file, set] = useState(handle && !offline ? 0 : 1),
     [error, warn] = useState(''),
     [busy, wait] = useState(false),
     [pending, stage] = useState(null)
   async function submit(e) {
     e?.preventDefault()
-    if (!file) return warn('Use a local history file in guest mode.')
+    if (busy) return
     warn('')
     wait(true)
     try {
+      if (!file) {
+        const name = e.currentTarget.elements.handle.value.trim()
+        lookup.current = new AbortController()
+        const { signal } = lookup.current
+        let received = 0
+        const progress = (count) => {
+          received = count
+        }
+        const history = await loadHistory(name, signal, progress).catch(
+          (error) => {
+            // The mirror remains usable during a Worker outage.
+            if (received || signal.aborted) throw error
+            return loadHistory(name, signal, progress, true)
+          },
+        )
+        stage({ data: fromCF(history), profile: '@' + name })
+        return
+      }
       if (file === 2) {
         add(await readSources([...e.currentTarget.elements.file.files]))
         return
@@ -192,7 +214,7 @@ export function Import({ replace, profile, add }) {
           <button
             key={t}
             type="button"
-            disabled={busy || i === 0}
+            disabled={busy || (offline && i === 0)}
             aria-pressed={file === i}
             className={file === i ? 'active' : ''}
             onClick={() => {
@@ -205,7 +227,9 @@ export function Import({ replace, profile, add }) {
           </button>
         ))}
       </div>
-      <p>Guest mode uses local files. Codeforces handle lookup is offline.</p>
+      {offline && (
+        <p>Guest mode uses local files. Codeforces handle lookup is offline.</p>
+      )}
       {file === 2 ? (
         <div className="stack" key="code">
           <label className="drop">
@@ -295,7 +319,25 @@ export function Import({ replace, profile, add }) {
             </button>
           </div>
         </>
-      ) : null}
+      ) : (
+        <>
+          <label>
+            Codeforces handle
+            <input
+              name="handle"
+              required
+              maxLength={32}
+              autoComplete="off"
+              disabled={busy}
+            />
+          </label>
+          <p>
+            Preview up to 25,000 recent public submissions. The handle goes to
+            Codeforces through the BugLens proxy or directly if the proxy is
+            unavailable.
+          </p>
+        </>
+      )}
       {error && (
         <p className="bad" role="alert">
           {error}

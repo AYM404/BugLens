@@ -53,6 +53,10 @@ import {
   Empty,
   save,
 } from './views'
+const routes = pages.map(
+  ([name]) => '#' + name.toLowerCase().replaceAll(' ', '-'),
+)
+const route = () => Math.max(0, routes.indexOf(location.hash))
 const counted = (n, noun) =>
   n.toLocaleString() + ' ' + noun + (n === 1 ? '' : 's')
 
@@ -148,7 +152,7 @@ function Workspace({ session }) {
   const [profiles, setProfiles] = useState([])
   const [project, setProject] = useState(session.project),
     [range, setRange] = useState(0)
-  const [page, setPage] = useState(0),
+  const [page, setPage] = useState(route),
     [stack, setStack] = useState(() =>
       location.hash === '#sign-in' && !session.account
         ? [{ kind: 'access' }]
@@ -195,7 +199,22 @@ function Workspace({ session }) {
     prevRows = history.filter(
       (x) => range && x.day < start && x.day >= start - range,
     )
+  useEffect(() => {
+    function navigate() {
+      setPage(route())
+      setNav(false)
+      setStack(
+        location.hash === '#sign-in' && !account ? [{ kind: 'access' }] : [],
+      )
+      window.scrollTo(0, 0)
+    }
+    window.addEventListener('hashchange', navigate)
+    return () => window.removeEventListener('hashchange', navigate)
+  }, [account])
   const go = (p) => {
+    if (location.protocol !== 'file:' && route() !== p)
+      window.history.pushState(null, '', routes[p])
+    else if (location.hash === '#sign-in') historyReplace()
     setPage(p)
     setNav(false)
     setStack([])
@@ -586,6 +605,16 @@ function Workspace({ session }) {
             />
           ) : m.kind === 'privacy' ? (
             <Privacy
+              restored={async (activate) => {
+                setProfiles(await store.listProfiles())
+                if (
+                  activate &&
+                  !project.sample &&
+                  !data.length &&
+                  !Object.keys(tasks).length
+                )
+                  setProject(await store.loadProject())
+              }}
               account={account}
               store={store}
               show={show}
@@ -595,6 +624,7 @@ function Workspace({ session }) {
             <Policy name={m.name} />
           ) : m.kind === 'import' ? (
             <Import
+              handle={m.handle}
               replace={replace}
               profile={account ? 'this browser' : profile}
               add={add}
@@ -727,7 +757,7 @@ function Workspace({ session }) {
                 <Upload />
                 {project.sample ? 'Exit preview' : 'Import new history'}
               </button>
-              {!account && (
+              {(!account || profiles.length > 1) && (
                 <button
                   className="btn"
                   onClick={() => show({ kind: 'profiles' })}

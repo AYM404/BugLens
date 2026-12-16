@@ -69,3 +69,83 @@ test('Fresh installs use BugLens and upgrades preserve previous local history', 
   assert.equal(data.get('other:email'), 'external')
   reopened.close()
 })
+
+const isolated = () =>
+  openWorkspace(new IDBFactory(), { length: 0, getItem: () => null })
+const practice = {
+  ...emptyProject('Saved', 'saved'),
+  tasks: { review: true },
+  data: [
+    {
+      id: 'attempt',
+      problem: 'Loops',
+      verdict: 'WA',
+      date: '2026-01-01',
+      source: 'i<=n',
+      fixed: 'i<n',
+      notes: 'edge',
+      tags: ['loops'],
+    },
+  ],
+}
+
+test('Cross-origin restore keeps saved code, active profile and opt-in retention, skipping replays', async () => {
+  const source = await isolated(),
+    target = await isolated()
+  await source.storeProject(emptyProject('Other', 'other'))
+  await source.storeProject(practice)
+  const expires = await source.retain(30)
+  const backup = JSON.parse(JSON.stringify(await source.exportAll()))
+  assert.deepEqual(await target.restore(backup, true), {
+    added: 2,
+    activate: true,
+  })
+  assert.deepEqual(await target.loadProject(), practice)
+  assert.equal(target.expires, expires)
+  await target.storeProject({ ...practice, profile: 'Edited' })
+  assert.equal((await target.restore(backup)).added, 0)
+  assert.equal((await target.loadProject()).profile, 'Edited')
+  assert.equal((await source.loadProject()).profile, 'Saved')
+})
+test('A colliding legacy backup creates a separate copy once without changing the active workspace', async () => {
+  const store = await isolated()
+  const original = emptyProject('Original', 'saved')
+  await store.storeProject(original)
+  const backup = {
+    profiles: [practice],
+    expires: Date.now() + 50000,
+    legacy: { untrusted: 'ignore' },
+  }
+  const results = await Promise.all([
+    store.restore(backup, true),
+    store.restore(backup, true),
+  ])
+  assert.equal(results[0].added + results[1].added, 1)
+  assert.equal(store.expires, null)
+  assert.deepEqual(await store.loadProject(), original)
+  const profiles = await store.listProfiles()
+  assert.equal(profiles.length, 2)
+  assert.deepEqual(
+    (await store.loadProject(profiles.find((p) => p.key !== 'saved').key)).data,
+    practice.data,
+  )
+})
+test('Reject a whole invalid backup before adding any profiles', async () => {
+  const store = await isolated()
+  for (const backup of [
+    { version: 99, profiles: [] },
+    { profiles: [practice, practice] },
+    {
+      profiles: [
+        practice,
+        {
+          ...practice,
+          key: 'bad',
+          data: [{ ...practice.data[0], url: 'javascript:void(0)' }],
+        },
+      ],
+    },
+  ])
+    await assert.rejects(store.restore(backup))
+  assert.deepEqual(await store.listProfiles(), [])
+})

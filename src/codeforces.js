@@ -1,3 +1,4 @@
+import { apiUrl } from './deployment.js'
 const pageSize = 500,
   cap = 25000
 export function statusMethod(handle, from) {
@@ -40,15 +41,17 @@ export function pace() {
   }
 }
 const directQueue = pace()
-export const directApi = () =>
-  location.protocol === 'file:' || location.hostname.endsWith('.github.io')
+export const directApi = () => location.protocol === 'file:'
 export async function api(path, signal, direct = directApi()) {
   const read = async () => {
     const res = await fetch(
-      direct ? 'https://codeforces.com/api/' + path : path,
+      direct
+        ? 'https://codeforces.com/api/' + path
+        : apiUrl(path, location.origin),
       {
         signal: AbortSignal.any([signal, AbortSignal.timeout(45000)]),
         credentials: 'omit',
+        redirect: 'error',
         referrerPolicy: 'no-referrer',
       },
     )
@@ -59,7 +62,7 @@ export async function api(path, signal, direct = directApi()) {
       throw Error(body.error || 'Codeforces could not complete the request.')
     return direct ? body.result : body
   }
-  return direct ? directQueue(read, signal) : read()
+  return directQueue(read, signal)
 }
 export async function loadHistory(
   handle,
