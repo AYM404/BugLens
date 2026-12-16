@@ -1,7 +1,70 @@
 import { loadAsset } from './runner'
 
-const config = import.meta.env.BUGLENS_AUTH
-export const configured = Boolean(config)
+let config = import.meta.env.BUGLENS_AUTH
+let scripts
+function script(src, integrity) {
+  return new Promise((resolve, reject) => {
+    const tag = document.createElement('script')
+    tag.src = src
+    tag.referrerPolicy = 'no-referrer'
+    if (integrity) {
+      tag.integrity = integrity
+      tag.crossOrigin = 'anonymous'
+    }
+    tag.onload = resolve
+    tag.onerror = () => reject(Error('Unavailable'))
+    document.head.append(tag)
+  })
+}
+
+// Only load the web scripts when someone opens the account dialog.
+export async function prepareAuth() {
+  const { sdk, auth } = document.getElementById('root').dataset
+  if (!auth || location.protocol === 'file:') return Boolean(config)
+  scripts ??= script(
+    sdk,
+    'sha384-V+KTTH5qFQ2FKXkwDJbJkd5KhuoOBeWMCGwL6IS/ahG129RyLqS6OGJVfo2DPCyJ',
+  )
+    .catch(() => null) // Fall back to the packaged SDK if the CDN changes.
+    .then(() => script(auth))
+    .catch((error) => {
+      scripts = null
+      throw error
+    })
+  await scripts
+  const { SUPABASE_URL, SUPABASE_ANON_KEY: key } = window.bugLensAuth
+  const url = SUPABASE_URL.replace(/\/$/, '')
+  if (url === 'YOUR_SUPABASE_URL' && key === 'YOUR_SUPABASE_ANON_KEY')
+    return Boolean(config)
+  if (!/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(url)) return false
+  if (!/^sb_publishable_[A-Za-z0-9_-]{16,}$/.test(key)) {
+    try {
+      const parts = key.split('.')
+      if (
+        parts.length !== 3 ||
+        JSON.parse(atob(parts[1].replaceAll('-', '+').replaceAll('_', '/')))
+          .role !== 'anon'
+      )
+        return false
+    } catch {
+      return false
+    }
+  }
+  config = { url, key }
+  return true
+}
+export function workspaceUrl() {
+  // The workspace shares this document. Keep the in-memory session and unsaved work.
+  if (window.bugLensAuth && location.pathname.endsWith('/index.html')) {
+    const home = new URL(window.bugLensAuth.AFTER_LOGIN_URL, location.href)
+    if (home.origin === location.origin)
+      history.replaceState(
+        history.state,
+        '',
+        home.pathname + location.search + location.hash,
+      )
+  }
+}
 const emailKey = 'codetrace:email'
 export function rememberEmail(email) {
   try {
@@ -27,6 +90,7 @@ export function savedEmail() {
 }
 let sdk
 async function load() {
+  if (window.supabase?.AuthClient) return window.supabase
   if (import.meta.env.DEV) return import('./supabase-client.js')
   const bytes = await loadAsset('supabase.js')
   const url = URL.createObjectURL(
@@ -115,6 +179,30 @@ export async function requestCode(api, action, email, password, displayName) {
   })
   return { purpose: 'password', userId, error }
 }
+export async function authenticator(api) {
+  const factors = await api.mfa.listFactors()
+  if (factors.error) throw factors.error
+  if (factors.data.totp.length) return { id: factors.data.totp[0].id }
+  if (factors.data.all.some((f) => f.status === 'verified'))
+    throw Error('Unsupported factor')
+  const { data, error } = await api.mfa.enroll({
+    factorType: 'totp',
+    issuer: 'BugLens',
+  })
+  if (error) throw error
+  return { id: data.id, qr: data.totp.qr_code, secret: data.totp.secret }
+}
+
+export async function verifyAuthenticator(api, factorId, code) {
+  const result = await api.mfa.challengeAndVerify({ factorId, code })
+  if (result.error) throw result.error
+  const level = await api.mfa.getAuthenticatorAssuranceLevel()
+  if (level.error || level.data?.currentLevel !== 'aal2')
+    throw Error('MFA required')
+  const { data, error } = await api.getSession()
+  return { data: { user: data.session?.user, session: data.session }, error }
+}
+
 export function authMessage(error, action) {
   if (error?.status === 429)
     return 'Too many attempts. Wait before trying again.'

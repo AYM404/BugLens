@@ -16,7 +16,13 @@ test.beforeAll(() => {
 async function setup(page) {
   const calls = []
   const control = { status: 200, calls }
-  const user = { id: randomUUID(), email }
+  const user = {
+    id: randomUUID(),
+    email,
+    factors: [{ id: randomUUID(), status: 'verified', factor_type: 'totp' }],
+  }
+  const encode = (value) =>
+    Buffer.from(JSON.stringify(value)).toString('base64url')
   await page.route(/^https?:/, (route) => {
     const req = route.request(),
       u = new URL(req.url())
@@ -27,27 +33,49 @@ async function setup(page) {
       calls.push({ unexpected: true })
       return route.abort()
     }
-    const path = u.pathname.split('/').at(-1)
+    const path =
+      u.pathname.includes('/factors/') && u.pathname.endsWith('/verify')
+        ? 'mfa'
+        : u.pathname.split('/').at(-1)
+    if (path === 'signup') user.factors = []
     if (path === 'signup') user.user_metadata = req.postDataJSON().data
     calls.push({ path, body: req.postDataJSON(), key: !!req.headers().apikey })
     const json =
       control.status !== 200
         ? { error_code: 'invalid_credentials', msg: 'Rejected' }
-        : ['token', 'verify'].includes(path) ||
-            (path === 'signup' && control.autoConfirm)
-          ? {
-              access_token: randomUUID(),
-              refresh_token: randomUUID(),
-              expires_in: 3600,
-              token_type: 'bearer',
-              user:
-                path === 'verify' && control.otherUser
-                  ? { ...user, id: randomUUID() }
-                  : user,
-            }
-          : ['signup', 'user'].includes(path)
-            ? user
-            : {}
+        : path === 'challenge'
+          ? { id: randomUUID() }
+          : path === 'factors'
+            ? {
+                id: randomUUID(),
+                type: 'totp',
+                totp: {
+                  secret: randomUUID(),
+                  qr_code:
+                    '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"></svg>',
+                },
+              }
+            : ['token', 'verify', 'mfa'].includes(path) ||
+                (path === 'signup' && control.autoConfirm)
+              ? {
+                  access_token: [
+                    encode({ alg: 'HS256' }),
+                    encode({
+                      aal: path === 'mfa' && !control.low ? 'aal2' : 'aal1',
+                    }),
+                    encode(randomUUID()),
+                  ].join('.'),
+                  refresh_token: randomUUID(),
+                  expires_in: 3600,
+                  token_type: 'bearer',
+                  user:
+                    path === 'verify' && control.otherUser
+                      ? { ...user, id: randomUUID() }
+                      : user,
+                }
+              : ['signup', 'user'].includes(path)
+                ? user
+                : {}
     return route.fulfill({
       status: control.status,
       json,
@@ -111,6 +139,7 @@ test('Password, consent, throttling, user display, no credential storage and sig
   expect(await page.evaluate(() => localStorage.length)).toBe(0)
   await paste(d)
   await btn(d, 'Continue').click()
+  await secondFactor(d)
   await expect(d.getByText('Opening your workspace')).toBeVisible()
   await expect(d).toHaveCount(0)
   expect(calls.map((x) => x.path)).toEqual([
@@ -119,6 +148,9 @@ test('Password, consent, throttling, user display, no credential storage and sig
     'logout',
     'otp',
     'verify',
+    'user',
+    'challenge',
+    'mfa',
   ])
   expect(calls[1].body.password).toBe(secret)
   expect(calls[1].key).toBe(true)
@@ -171,6 +203,7 @@ test('Server rejects invalid code, resend waits, pasted code signs in without si
   await page.keyboard.press('ArrowLeft')
   await expect(d.getByLabel('Digit 5')).toBeFocused()
   await btn(d, 'Continue').click()
+  await secondFactor(d)
   await expect(d).toHaveCount(0)
   expect(calls.map((x) => x.path)).toEqual([
     'token',
@@ -178,6 +211,9 @@ test('Server rejects invalid code, resend waits, pasted code signs in without si
     'otp',
     'verify',
     'verify',
+    'user',
+    'challenge',
+    'mfa',
   ])
   expect(calls[4].body).toMatchObject({ token: code, type: 'email', email })
   await expect(btn(page, 'Account')).toBeVisible()
@@ -192,12 +228,16 @@ test('Recovery requires a provider-issued recovery session before update', async
   await btn(d, 'Forgot your password?').click()
   await paste(d)
   await btn(d, 'Continue').click()
+  await secondFactor(d)
   await d.getByLabel('New password').fill(randomUUID())
   await btn(d, 'Update password').click()
   await expect(d.getByRole('status')).toContainText('Password updated')
   expect(calls.map((x) => x.path)).toEqual([
     'recover',
     'verify',
+    'user',
+    'challenge',
+    'mfa',
     'user',
     'logout',
   ])
@@ -272,6 +312,7 @@ test('Sign up sends a display name and requires confirmation before opening the 
   expect(calls[1].body).toMatchObject({ email, type: 'signup' })
   const token = await paste(d)
   await btn(d, 'Continue').click()
+  await secondFactor(d)
   await expect(d.getByText('Opening your workspace')).toBeVisible()
   await page.clock.fastForward(1000)
   await btn(page, 'Account').click()
@@ -325,6 +366,28 @@ test('An immediate signup session still needs an email code, and a different acc
     'verify',
     'logout',
   ])
+  await btn(d, 'Continue without an account').click()
+  await expect(btn(page, 'Sign in')).toBeVisible()
+})
+async function secondFactor(d) {
+  await expect(d.locator('legend')).toHaveText('Authenticator code')
+  await paste(d)
+  await btn(d, 'Continue').click()
+}
+test('A Supabase response below aal2 cannot open an account', async ({
+  page,
+}) => {
+  const { control, d, agree } = await setup(page)
+  await agree()
+  await d.getByLabel('Password', { exact: true }).fill(randomUUID())
+  await btn(d, 'Sign in').click()
+  await d.getByLabel('Digit 1').waitFor()
+  await paste(d)
+  await btn(d, 'Continue').click()
+  control.low = true
+  await secondFactor(d)
+  await expect(d.getByRole('alert')).toContainText('unavailable')
+  await expect(d.getByText('Opening your workspace')).toHaveCount(0)
   await btn(d, 'Continue without an account').click()
   await expect(btn(page, 'Sign in')).toBeVisible()
 })

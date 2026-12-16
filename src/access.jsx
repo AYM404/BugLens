@@ -1,8 +1,11 @@
 import {
   authClient,
+  authenticator,
+  verifyAuthenticator,
   requestCode,
   authMessage,
-  configured,
+  prepareAuth,
+  workspaceUrl,
   savedEmail,
   rememberEmail,
   endSession,
@@ -34,12 +37,14 @@ export function Access({ leave, signedIn }) {
   const login = step === 'login',
     code = step === 'code',
     success = step === 'done'
+  const [configured, setConfigured] = useState(null)
   const [online, setOnline] = useState(navigator.onLine)
   const [busy, setBusy] = useState(false)
   const [address, setAddress] = useState(savedEmail)
   const [remember, setRemember] = useState(Boolean(address))
   const [creating, setCreating] = useState(false)
   const [challenge, setChallenge] = useState(null)
+  const [factor, setFactor] = useState(null)
   const recovery = challenge?.purpose === 'recover'
   const credentials = creating ? 'signup' : 'password'
   const label = creating ? 'Sign up' : 'Sign in'
@@ -49,7 +54,21 @@ export function Access({ leave, signedIn }) {
     client = useRef(null),
     hold = useRef(false),
     cool = useRef(0)
-  const available = configured && online
+  const available = !!configured && online
+  useEffect(() => {
+    let active = true
+    if (online)
+      prepareAuth()
+        .then((ok) => {
+          if (active) setConfigured(ok)
+        })
+        .catch(() => {
+          if (active) setConfigured(false)
+        })
+    return () => {
+      active = false
+    }
+  }, [online])
   useEffect(() => {
     function network() {
       setOnline(navigator.onLine)
@@ -78,9 +97,11 @@ export function Access({ leave, signedIn }) {
   }, [remaining])
   function back() {
     if (step === 'change' || step === 'code') {
-      client.current?.dispose()
+      if (factor || step === 'change') void endSession(client.current)
+      else client.current?.dispose()
       client.current = null
     }
+    setFactor(null)
     setChallenge(null)
     next('login')
   }
@@ -92,9 +113,16 @@ export function Access({ leave, signedIn }) {
       return
     }
     const email = address.trim()
-    const field = panel.current.querySelector('[type=email]')
-    const secret = panel.current.querySelector('#access-secret')
-    const nickname = panel.current.querySelector('#access-name')
+    const selectors = window.bugLensAuth?.SEL
+    const field = panel.current.querySelector(
+      selectors?.email ?? '#access-email',
+    )
+    const secret = panel.current.querySelector(
+      selectors?.password ?? '#access-secret',
+    )
+    const nickname = panel.current.querySelector(
+      selectors?.displayName ?? '#access-name',
+    )
     if (login) {
       if (creating && !nickname.value.trim()) {
         warn('Enter a display name.')
@@ -108,12 +136,20 @@ export function Access({ leave, signedIn }) {
       }
       if (!accepted) {
         warn('Accept the Privacy Policy and Terms of Service to continue.')
-        panel.current.querySelector('#agreement').focus()
+        panel.current
+          .querySelector(selectors?.agreement ?? '#agreement')
+          .focus()
         return
       }
-      if (creating && !panel.current.querySelector('#permission').checked) {
+      if (
+        creating &&
+        !panel.current.querySelector(selectors?.permission ?? '#permission')
+          .checked
+      ) {
         warn('Confirm permission before signing up, or continue as a guest.')
-        panel.current.querySelector('#permission').focus()
+        panel.current
+          .querySelector(selectors?.permission ?? '#permission')
+          .focus()
         return
       }
     }
@@ -161,11 +197,17 @@ export function Access({ leave, signedIn }) {
       const { data, error } =
         action === 'change'
           ? await api.updateUser({ password })
-          : await api.verifyOtp({
-              email,
-              token: inputs.current.map((x) => x.value).join(''),
-              type: recovery ? 'recovery' : 'email',
-            })
+          : factor
+            ? await verifyAuthenticator(
+                api,
+                factor.id,
+                inputs.current.map((x) => x.value).join(''),
+              )
+            : await api.verifyOtp({
+                email,
+                token: inputs.current.map((x) => x.value).join(''),
+                type: recovery ? 'recovery' : 'email',
+              })
       if (controller.signal.aborted) return
       if (error) throw error
       if (action === 'change') {
@@ -190,10 +232,20 @@ export function Access({ leave, signedIn }) {
         await api.signOut({ scope: 'local' })
         throw Error()
       }
+      if (!factor) {
+        const mfa = await authenticator(api)
+        if (controller.signal.aborted) return
+        clear()
+        setFactor(mfa)
+        setChallenge({ ...challenge, userId: data.user.id })
+        return
+      }
+      setFactor(null)
       if (recovery) {
         next('change')
         return
       }
+      workspaceUrl()
       hold.current = true
       const saved = rememberEmail(remember ? data.user.email : '')
       const displayName = data.user.user_metadata?.display_name
@@ -231,7 +283,11 @@ export function Access({ leave, signedIn }) {
     (login
       ? label
       : code
-        ? 'Enter your code'
+        ? factor
+          ? factor.qr
+            ? 'Set up authenticator'
+            : 'Authenticator code'
+          : 'Enter your code'
         : success
           ? 'Opening your workspace'
           : 'Set a new password')
@@ -244,7 +300,7 @@ export function Access({ leave, signedIn }) {
     }
     const expiry = setTimeout(leave, 600000)
     return () => clearTimeout(expiry)
-  }, [step, policy, creating])
+  }, [step, policy, creating, factor])
   function next(name) {
     warn('')
     notice('')
@@ -333,13 +389,15 @@ export function Access({ leave, signedIn }) {
           }}
         >
           <p>
-            {!configured
-              ? 'Sign-in is not configured. Continue as a guest to use the full workspace.'
-              : !online
-                ? 'You are offline. Continue as a guest or reconnect to sign in.'
-                : creating
-                  ? 'Choose a nickname. We’ll email a six-digit code to confirm your account.'
-                  : 'Enter your password to get a six-digit code by email. Students need prior guardian permission.'}
+            {online && configured === null
+              ? 'Loading sign-in…'
+              : online && !configured
+                ? 'Sign-in is not configured. Continue as a guest to use the full workspace.'
+                : !online
+                  ? 'You are offline. Continue as a guest or reconnect to sign in.'
+                  : creating
+                    ? 'Choose a nickname. You’ll need email and an authenticator app.'
+                    : 'Use your password, email code and authenticator app. Students need prior guardian permission.'}
           </p>
           {creating && (
             <label>
@@ -361,6 +419,7 @@ export function Access({ leave, signedIn }) {
             <span className="entryfield">
               <Mail />
               <input
+                id="access-email"
                 type="email"
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
@@ -488,14 +547,33 @@ export function Access({ leave, signedIn }) {
           <p>
             {!online
               ? 'Reconnect to verify your code.'
-              : recovery
-                ? 'If your account exists, enter the six-digit reset code from your email.'
-                : creating
-                  ? 'Enter the six-digit code from your email to confirm your account. If you already have an account, go back and sign in.'
-                  : 'Enter the six-digit sign-in code from your email.'}
+              : factor
+                ? factor.qr
+                  ? 'Scan this private QR code with your authenticator app. Enter the six digits it shows.'
+                  : 'Enter the six-digit code from your authenticator app.'
+                : recovery
+                  ? 'If your account exists, enter the six-digit reset code from your email.'
+                  : creating
+                    ? 'Enter the six-digit code from your email to confirm your account. If you already have an account, go back and sign in.'
+                    : 'Enter the six-digit sign-in code from your email.'}
           </p>
+          {factor?.qr && (
+            <>
+              <img
+                className="factor-qr"
+                alt="Scan with your authenticator app"
+                src={factor.qr}
+              />
+              <details>
+                <summary>Enter a setup key instead</summary>
+                <code style={{ overflowWrap: 'anywhere' }}>
+                  {factor.secret}
+                </code>
+              </details>
+            </>
+          )}
           <fieldset className="digits">
-            <legend>Email code</legend>
+            <legend>{factor ? 'Authenticator code' : 'Email code'}</legend>
             {Array.from({ length: 6 }, (_, i) => (
               <input
                 key={i}
@@ -546,21 +624,23 @@ export function Access({ leave, signedIn }) {
           >
             Continue <ArrowRight />
           </button>
-          <button
-            className="textbutton"
-            disabled={busy || !available || !!remaining}
-            onClick={() =>
-              submit(
-                recovery
-                  ? 'recover'
-                  : challenge.purpose === 'signup'
-                    ? 'resendSignup'
-                    : 'send',
-              )
-            }
-          >
-            Resend code{remaining ? ' in ' + remaining + 's' : ''}
-          </button>
+          {!factor && (
+            <button
+              className="textbutton"
+              disabled={busy || !available || !!remaining}
+              onClick={() =>
+                submit(
+                  recovery
+                    ? 'recover'
+                    : challenge.purpose === 'signup'
+                      ? 'resendSignup'
+                      : 'send',
+                )
+              }
+            >
+              Resend code{remaining ? ' in ' + remaining + 's' : ''}
+            </button>
+          )}
         </>
       )}
       {step === 'change' && (
